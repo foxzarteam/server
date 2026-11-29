@@ -20,6 +20,20 @@ export function creditCardKindLabel(raw?: string | null): string {
   return '';
 }
 
+/** Public FD credit-card form stores a PAN derived from mobile so apply can skip PAN input. */
+export function fdCreditPlaceholderPan(mobile: string): string {
+  const d = String(mobile ?? '')
+    .replace(/\D/g, '')
+    .slice(-10)
+    .padStart(10, '0');
+  const letters = d
+    .slice(0, 5)
+    .split('')
+    .map((c) => String.fromCharCode(65 + Number(c)))
+    .join('');
+  return `${letters}${d.slice(5, 9)}${String.fromCharCode(65 + Number(d[9] ?? '0'))}`;
+}
+
 export function creditCardProfileError(dto: {
   category?: string | null;
   creditCardKind?: string | null;
@@ -33,11 +47,9 @@ export function creditCardProfileError(dto: {
   if (String(dto.category ?? '').trim().toLowerCase() !== 'credit_card') return null;
   const kind = storedCreditCardKind(dto.creditCardKind);
   if (!kind) return 'Select FD Credit Card or Normal Credit Card.';
-  if (kind === 'fd') {
-    const amount = Number(dto.fdAmount);
-    if (!Number.isFinite(amount) || amount < 1) return 'Enter FD amount.';
-    if (amount < MIN_FD_CREDIT_AMOUNT) return FD_AMOUNT_MIN_ERROR;
-  } else if (!storedCibilBand(dto.cibilBand)) {
+  /** FD public form is name + mobile only; extra KYC is collected on the bank apply link. */
+  if (kind === 'fd') return null;
+  if (!storedCibilBand(dto.cibilBand)) {
     return 'Select your CIBIL score.';
   }
   if (!storedEmploymentType(dto.employmentType)) {

@@ -70,6 +70,7 @@ import {
   creditCardLeadColumns,
   creditCardProfileError,
   creditCardWorkColumns,
+  fdCreditPlaceholderPan,
   storedCreditCardKind,
 } from './credit-card-profile';
 import { isVehicleLoanCategory } from './loan-rules';
@@ -833,20 +834,23 @@ export class LeadsService {
     message?: string;
     code?: string;
   }> {
-    const panUpper = normalizePan(dto.pan);
+    const nameErr = leadFullNameError(dto.fullName);
+    if (nameErr) return { ok: false, message: nameErr };
+
+    const mobile = dto.mobileNumber.trim();
+    const categoryEarly = normalizeStoredCategory(dto.category);
+    const fdCardLite = categoryEarly === 'credit_card' && storedCreditCardKind(dto.creditCardKind) === 'fd';
+    const panUpper = fdCardLite
+      ? fdCreditPlaceholderPan(mobile)
+      : normalizePan(dto.pan);
     if (!isValidPanFormat(panUpper)) {
       return { ok: false, message: 'Invalid PAN format.' };
     }
 
-    const nameErr = leadFullNameError(dto.fullName);
-    if (nameErr) return { ok: false, message: nameErr };
-
     const pin = String(dto.pincode ?? '').replace(/\D/g, '');
-    if (!/^[1-9][0-9]{5}$/.test(pin)) {
+    if (!fdCardLite && !/^[1-9][0-9]{5}$/.test(pin)) {
       return { ok: false, message: 'Enter a valid 6-digit Indian pincode.' };
     }
-
-    const mobile = dto.mobileNumber.trim();
     if (dto.consentAccepted !== true) {
       return {
         ok: false,
@@ -915,7 +919,7 @@ export class LeadsService {
       mobile_number: mobile,
       full_name: dto.fullName.trim(),
       email: dto.email?.trim() || null,
-      pincode: pin,
+      pincode: pin || null,
       required_amount: dto.requiredAmount || null,
       category,
       status: 'pending',

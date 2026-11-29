@@ -205,7 +205,15 @@ export class WhatsappService implements OnModuleInit {
   }): void {
     const category = normalizeStoredCategory(String(input.category ?? ''));
     if (category !== 'credit_card' && category !== 'insurance') return;
-    if (category === 'credit_card' && !storedCreditCardKind(input.creditCardKind)) return;
+    if (category === 'credit_card') {
+      void this.dispatchIdfcUtm(
+        canonicalWhatsappPhone(input.phone),
+        String(input.name ?? ''),
+      ).catch((error) => {
+        console.error('WhatsappService.dispatchIdfcUtm', error);
+      });
+      return;
+    }
     void this.dispatchApplyConfirm(
       canonicalWhatsappPhone(input.phone),
       String(input.name ?? ''),
@@ -1400,6 +1408,41 @@ export class WhatsappService implements OnModuleInit {
       if (item.sendError) return false;
       return item.sent === true || Boolean(item.waMessageId);
     });
+  }
+
+  private idfcUtmAlreadySent(
+    messages: { id?: string; sent?: boolean; sendError?: string; waMessageId?: string }[],
+  ): boolean {
+    return messages.some((item) => {
+      if (!String(item.id ?? '').startsWith('tpl:idfc_utm:')) return false;
+      if (item.sendError) return false;
+      return item.sent === true || Boolean(item.waMessageId);
+    });
+  }
+
+  /** Credit-card form submit: idfc_utm (1153058484011214). */
+  private async dispatchIdfcUtm(phone: string, name: string): Promise<void> {
+    const who = kycBodyName(name);
+    if (!who || who.toLowerCase() === LEAD_DRAFT_FULL_NAME.toLowerCase() || !/^[0-9]{8,15}$/.test(phone)) return;
+    const flightKey = `idfc_utm:${phone}`;
+    if (this.kycInflight.has(flightKey)) return;
+    this.kycInflight.add(flightKey);
+    try {
+      const option = findAdminWaTemplate('idfc_utm');
+      if (!option) return;
+      const existing = await this.readByPhone(phone);
+      if (this.idfcUtmAlreadySent(existing?.chat.messages ?? [])) return;
+      const result = await this.deliverAdminTemplate(
+        option,
+        phone,
+        who,
+        existing?.chat.profileName || who,
+        existing?.chat.waPhoneNumberId || '',
+      );
+      if (!result.ok) console.error('WhatsappService.dispatchIdfcUtm', result.error);
+    } finally {
+      this.kycInflight.delete(flightKey);
+    }
   }
 
   /** Vehicle form: Meta `vehicle_purchase_kyc` (2020701738620974) or used-car `car_loan_150`. */

@@ -43,13 +43,13 @@ function needsCibilBand(o: { category?: string; vehicleCategory?: string; credit
 }
 
 function needsEmployment(o: { category?: string }): boolean {
-  return isStoredLoanCategory(o.category) || o.category === 'credit_card';
+  return isStoredLoanCategory(o.category) || isCreditCardNormal(o);
 }
 
 function needsExistingEmi(o: { category?: string }): boolean {
   return (
     (isStoredLoanCategory(o.category) && !isVehicleLoanCategory(o.category)) ||
-    o.category === 'credit_card'
+    isCreditCardNormal(o)
   );
 }
 
@@ -106,6 +106,7 @@ export class CreateLeadDto {
   @IsString()
   userId?: string;
 
+  @ValidateIf((o) => !isCreditCardFd(o))
   @IsString()
   @Length(10, 10, { message: 'PAN must be 10 characters' })
   @Matches(PAN_FORMAT_REGEX, { message: 'Invalid PAN format (e.g. ABCDE1234F)' })
@@ -124,7 +125,7 @@ export class CreateLeadDto {
   })
   fullName: string;
 
-  @ValidateIf((o) => o.category === 'credit_card' || (o.email != null && o.email !== ''))
+  @ValidateIf((o) => isCreditCardNormal(o) || (o.email != null && o.email !== ''))
   @IsString({ message: 'Enter a valid email address' })
   @Matches(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, { message: 'Enter a valid email address' })
   @MaxLength(255, { message: 'Email must be 255 characters or less' })
@@ -185,7 +186,7 @@ export class CreateLeadDto {
   @IsIn([...CREDIT_CARD_KINDS], { message: 'Select FD Credit Card or Normal Credit Card.' })
   creditCardKind?: string;
 
-  @ValidateIf((o) => isCreditCardFd(o))
+  @ValidateIf((o) => isCreditCardFd(o) && o.fdAmount != null)
   @IsNumber({}, { message: 'Enter FD amount.' })
   @Min(MIN_FD_CREDIT_AMOUNT, { message: FD_AMOUNT_MIN_ERROR })
   fdAmount?: number;

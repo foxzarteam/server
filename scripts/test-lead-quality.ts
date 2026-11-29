@@ -10,7 +10,7 @@ import {
 } from '../src/common/ip-geo';
 import { mapLeadWriteError } from '../src/leads/lead-write-errors';
 import { LeadRuleError, leadRuleField } from '../src/leads/mobile-pan-limit';
-import { creditCardLeadColumns, creditCardProfileError } from '../src/leads/credit-card-profile';
+import { creditCardLeadColumns, creditCardProfileError, fdCreditPlaceholderPan } from '../src/leads/credit-card-profile';
 import { leadFullNameError, kycEmploymentBucket, loanNotEligibleMessage, loanProfileError, personalLoanEmploymentError } from '../src/leads/personal-loan-employment';
 import { isStoredLoanCategory, personalLoanAmountError } from '../src/wallet/loan-amount';
 import { sanitizePublicLead } from '../src/security/pan-crypto';
@@ -319,8 +319,10 @@ assert.strictEqual(
   }),
   null,
 );
-assert.ok(creditCardProfileError({ category: 'credit_card', creditCardKind: 'fd', fdAmount: 0 }));
-assert.ok(creditCardProfileError({ category: 'credit_card', creditCardKind: 'fd', fdAmount: 4999 }));
+assert.strictEqual(creditCardProfileError({ category: 'credit_card', creditCardKind: 'fd' }), null);
+assert.strictEqual(creditCardProfileError({ category: 'credit_card', creditCardKind: 'fd', fdAmount: 0 }), null);
+assert.strictEqual(creditCardProfileError({ category: 'credit_card', creditCardKind: 'fd', fdAmount: 4999 }), null);
+assert.strictEqual(fdCreditPlaceholderPan('9251283215'), 'JCFBC8321F');
 assert.strictEqual(
   creditCardProfileError({
     category: 'credit_card',
@@ -333,7 +335,7 @@ assert.strictEqual(
   }),
   null,
 );
-assert.ok(
+assert.strictEqual(
   creditCardProfileError({
     category: 'credit_card',
     creditCardKind: 'fd',
@@ -342,7 +344,8 @@ assert.ok(
     netMonthlyIncome: 9999,
     hasExistingEmi: false,
     totalMonthlyEmi: 0,
-  })?.includes('10,000'),
+  }),
+  null,
 );
 assert.strictEqual(
   creditCardProfileError({
