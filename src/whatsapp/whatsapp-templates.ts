@@ -181,7 +181,7 @@ export function alreadyKycStarted(messages: { role: string; kind?: string; text?
     if (item.kind === 'kyc' || item.kind === 'kyc_docs' || item.kind === 'under_review' || item.kind === 'rejected') {
       return true;
     }
-    return /kyc verification is pending|account application is in progress|complete your kyc|in just 2 mins|received your kyc|working company name/i.test(
+    return /kyc verification is pending|account application is in progress|complete your kyc|in just 2 mins|received your kyc|working company name|your car loan application request has been received/i.test(
       item.text || '',
     );
   });

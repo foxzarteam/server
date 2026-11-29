@@ -370,6 +370,15 @@ assert.ok(kycChatText('Atul').startsWith('Dear Atul,'));
 assert.ok(alreadyKycStarted([{ role: 'assistant', kind: 'kyc' }]));
 assert.ok(!alreadyKycStarted([{ role: 'assistant', kind: 'kyc', sendError: 'timeout' }]));
 assert.ok(!alreadyKycStarted([{ role: 'assistant', kind: 'welcome' }]));
+assert.ok(
+  alreadyKycStarted([
+    {
+      role: 'assistant',
+      kind: 'admin',
+      text: 'Hello Ramsingh Yadav Ji,\n\nYour Car Loan application request has been received by Apni Zaroorat.',
+    },
+  ]),
+);
 assert.strictEqual(asChat({ messages: [{ id: 'kyc:1', role: 'assistant', kind: 'kyc', text: 'x' }] }).messages[0].kind, 'kyc');
 const raced = asChat({
   messages: [

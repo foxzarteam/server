@@ -172,13 +172,15 @@ export class WhatsappService implements OnModuleInit {
     const category = normalizeStoredCategory(String(input.category ?? ''));
     /** KYC start WhatsApp is loan-only — never for insurance or credit card. */
     if (!isStoredLoanCategory(category)) return;
-    const vehicleCategory = String(input.vehicleCategory ?? '').trim().toLowerCase();
-    if (vehicleCategory === 'used_car') {
-      void this.dispatchUsedCarOffer(
+    /** Vehicle loan form → vehicle_purchase_kyc. Used-car page still uses car_loan_150. */
+    if (isVehicleLoanCategory(category)) {
+      const usedCar = String(input.vehicleCategory ?? '').trim().toLowerCase() === 'used_car';
+      void this.dispatchVehicleKycTemplate(
         canonicalWhatsappPhone(input.phone),
         String(input.name ?? ''),
+        usedCar ? 'car_loan_150' : 'vehicle_purchase_kyc',
       ).catch((error) => {
-        console.error('WhatsappService.dispatchUsedCarOffer', error);
+        console.error('WhatsappService.dispatchVehicleKycTemplate', error);
       });
       return;
     }
@@ -1389,38 +1391,46 @@ export class WhatsappService implements OnModuleInit {
     });
   }
 
-  private usedCarOfferAlreadySent(
+  private vehicleKycAlreadySent(
     messages: { id?: string; sent?: boolean; sendError?: string; waMessageId?: string }[],
   ): boolean {
     return messages.some((item) => {
-      if (!String(item.id ?? '').startsWith('tpl:car_loan_150:')) return false;
+      const id = String(item.id ?? '');
+      if (!id.startsWith('tpl:car_loan_150:') && !id.startsWith('tpl:vehicle_purchase_kyc:')) return false;
       if (item.sendError) return false;
       return item.sent === true || Boolean(item.waMessageId);
     });
   }
 
-  /** Used-car form submit: car_loan_150 (not the generic KYC start). {{1}} = applicant name. */
-  private async dispatchUsedCarOffer(phone: string, name: string): Promise<void> {
+  /** Vehicle form: Meta `vehicle_purchase_kyc` (2020701738620974) or used-car `car_loan_150`. */
+  private async dispatchVehicleKycTemplate(
+    phone: string,
+    name: string,
+    templateId: 'car_loan_150' | 'vehicle_purchase_kyc',
+  ): Promise<void> {
     const who = kycBodyName(name);
     if (!who || who.toLowerCase() === LEAD_DRAFT_FULL_NAME.toLowerCase() || !/^[0-9]{8,15}$/.test(phone)) return;
-    const flightKey = `car_loan_150:${phone}`;
-    if (this.kycInflight.has(flightKey)) return;
+    const flightKey = `${templateId}:${phone}`;
+    if (this.kycInflight.has(flightKey) || this.kycInflight.has(phone)) return;
     this.kycInflight.add(flightKey);
     try {
-      const option = findAdminWaTemplate('car_loan_150');
+      const option = findAdminWaTemplate(templateId);
       if (!option) return;
       const existing = await this.readByPhone(phone);
-      if (this.usedCarOfferAlreadySent(existing?.chat.messages ?? [])) return;
+      if (this.vehicleKycAlreadySent(existing?.chat.messages ?? []) || kycTemplateAlreadySent(existing?.chat.messages ?? [])) {
+        this.rememberKycPhone(phone);
+        return;
+      }
       const result = await this.deliverAdminTemplate(
         option,
         phone,
         who,
         existing?.chat.profileName || who,
         existing?.chat.waPhoneNumberId || '',
+        'kyc',
       );
-      if (!result.ok) {
-        console.error('WhatsappService.dispatchUsedCarOffer', result.error);
-      }
+      if (result.ok) this.rememberKycPhone(phone);
+      else console.error('WhatsappService.dispatchVehicleKycTemplate', result.error);
     } finally {
       this.kycInflight.delete(flightKey);
     }
@@ -1544,7 +1554,10 @@ export class WhatsappService implements OnModuleInit {
       const token = settings.accessToken.trim().replace(/^bearer\s+/i, '').trim();
       const fromId = settings.phoneNumberId.replace(/\D/g, '');
       const opened = await this.readByPhone(phone);
-      if (kycTemplateAlreadySent(opened?.chat.messages ?? [])) {
+      if (
+        kycTemplateAlreadySent(opened?.chat.messages ?? []) ||
+        this.vehicleKycAlreadySent(opened?.chat.messages ?? [])
+      ) {
         this.rememberKycPhone(phone);
         return;
       }
@@ -1593,7 +1606,10 @@ export class WhatsappService implements OnModuleInit {
       for (let attempt = 0; attempt <= retryWaitMs.length; attempt += 1) {
         if (attempt > 0) {
           const again = await this.readByPhone(phone);
-          if (kycTemplateAlreadySent(again?.chat.messages ?? [])) {
+          if (
+            kycTemplateAlreadySent(again?.chat.messages ?? []) ||
+            this.vehicleKycAlreadySent(again?.chat.messages ?? [])
+          ) {
             this.rememberKycPhone(phone);
             return;
           }
