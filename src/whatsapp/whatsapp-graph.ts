@@ -72,6 +72,9 @@ export function plainWhatsappSendError(error?: string): string {
   if (/131047|re-engagement|more than 24 hours|24 hours/i.test(text)) {
     return 'This customer has not messaged in the last 24 hours, so WhatsApp blocked the reply. Ask them to send a new message, then reply again.';
   }
+  if (/131049|healthy ecosystem engagement/i.test(text)) {
+    return 'WhatsApp did not deliver this marketing template (131049). This number has already received too many marketing messages, or has not been engaging with them. Wait at least 24 hours, or ask the customer to reply first, then send again.';
+  }
   if (/131026|undeliverable|not a whatsapp/i.test(text)) {
     return 'WhatsApp could not deliver this message. Check that the number is on WhatsApp.';
   }

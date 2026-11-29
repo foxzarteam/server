@@ -246,6 +246,7 @@ assert.strictEqual(
 );
 assert.ok(/test mode/i.test(plainWhatsappSendError('131030: Recipient phone number not in allowed list')));
 assert.ok(/24 hours/i.test(plainWhatsappSendError('131047: Re-engagement message')));
+assert.ok(/marketing/i.test(plainWhatsappSendError('131049: This message was not delivered to maintain healthy ecosystem engagement.')));
 
 const sealed = encryptSettingsJson({ accessToken: 'secret-token' });
 assert.notStrictEqual(sealed, 'secret-token');
