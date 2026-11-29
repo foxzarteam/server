@@ -95,7 +95,7 @@ export function loanProfileError(dto: {
     isVehicleLoanCategory(dto.category) &&
     String(dto.vehicleCategory ?? '').trim().toLowerCase() === 'used_car';
   if (usedCar) {
-    if (!String(dto.carDetails ?? '').trim()) return 'Enter car details.';
+    if (!String(dto.carDetails ?? '').trim()) return 'Enter car model.';
     const rc = String(dto.vehicleRc ?? '')
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, '');

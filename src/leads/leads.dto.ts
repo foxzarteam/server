@@ -195,8 +195,8 @@ export class CreateLeadDto {
       isVehicleLoanCategory(o.category) &&
       String(o.vehicleCategory ?? '').trim().toLowerCase() === 'used_car',
   )
-  @IsString({ message: 'Enter car details.' })
-  @Length(2, 120, { message: 'Enter car details (2–120 characters).' })
+  @IsString({ message: 'Enter car model.' })
+  @Length(2, 120, { message: 'Enter car model (2–120 characters).' })
   carDetails?: string;
 
   @ValidateIf(
@@ -530,8 +530,8 @@ export class AdminCreateLeadDto {
       isVehicleLoanCategory(o.category) &&
       String(o.vehicleCategory ?? '').trim().toLowerCase() === 'used_car',
   )
-  @IsString({ message: 'Enter car details.' })
-  @Length(2, 120, { message: 'Enter car details (2–120 characters).' })
+  @IsString({ message: 'Enter car model.' })
+  @Length(2, 120, { message: 'Enter car model (2–120 characters).' })
   carDetails?: string;
 
   @ValidateIf(
