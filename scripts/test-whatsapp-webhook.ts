@@ -700,7 +700,7 @@ assert.strictEqual(adminCustomerName('Jayu Patel', 'Jayu Kumar'), 'Jayu Kumar');
 assert.strictEqual(adminCustomerName('Jayu Patel', ''), 'Jayu Patel');
 assert.strictEqual(adminCustomerName('Jayu Patel', '   '), 'Jayu Patel');
 
-assert.strictEqual(ADMIN_WA_TEMPLATES.length, 11);
+assert.strictEqual(ADMIN_WA_TEMPLATES.length, 12);
 assert.strictEqual(findAdminWaTemplate('car_loan_150')?.metaName, 'car_loan_150');
 assert.strictEqual(templateMetaId('car_loan_150'), '1693681688820850');
 assert.strictEqual(CREDIT_CARD_SUBMIT_TEMPLATE, 'fd_credit_card_request');
@@ -712,6 +712,9 @@ assert.strictEqual(templateMetaId('fd_credit_card_request'), '2773659176470801')
 assert.strictEqual(findAdminWaTemplate('eligibility_check')?.metaName, 'eligibility_check');
 assert.strictEqual(findAdminWaTemplate('eligibility_check')?.kyc, false);
 assert.strictEqual(templateMetaId('eligibility_check'), '2314483769400499');
+assert.strictEqual(findAdminWaTemplate('idfc_utm')?.metaName, 'idfc_utm');
+assert.strictEqual(findAdminWaTemplate('idfc_utm')?.kyc, false);
+assert.strictEqual(templateMetaId('idfc_utm'), '1153058484011214');
 const fdCredit = buildApplyConfirmSend(
   '919876543210',
   {
