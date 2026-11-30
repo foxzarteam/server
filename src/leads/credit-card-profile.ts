@@ -47,8 +47,12 @@ export function creditCardProfileError(dto: {
   if (String(dto.category ?? '').trim().toLowerCase() !== 'credit_card') return null;
   const kind = storedCreditCardKind(dto.creditCardKind);
   if (!kind) return 'Select FD Credit Card or Normal Credit Card.';
-  /** FD public form is name + mobile only; extra KYC is collected on the bank apply link. */
-  if (kind === 'fd') return null;
+  if (kind === 'fd') {
+    const amount = Number(dto.fdAmount);
+    if (!Number.isFinite(amount) || amount < 1) return 'Enter FD amount.';
+    if (amount < MIN_FD_CREDIT_AMOUNT) return FD_AMOUNT_MIN_ERROR;
+    return null;
+  }
   if (!storedCibilBand(dto.cibilBand)) {
     return 'Select your CIBIL score.';
   }

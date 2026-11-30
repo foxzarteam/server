@@ -319,9 +319,9 @@ assert.strictEqual(
   }),
   null,
 );
-assert.strictEqual(creditCardProfileError({ category: 'credit_card', creditCardKind: 'fd' }), null);
-assert.strictEqual(creditCardProfileError({ category: 'credit_card', creditCardKind: 'fd', fdAmount: 0 }), null);
-assert.strictEqual(creditCardProfileError({ category: 'credit_card', creditCardKind: 'fd', fdAmount: 4999 }), null);
+assert.ok(creditCardProfileError({ category: 'credit_card', creditCardKind: 'fd' }));
+assert.ok(creditCardProfileError({ category: 'credit_card', creditCardKind: 'fd', fdAmount: 0 }));
+assert.ok(creditCardProfileError({ category: 'credit_card', creditCardKind: 'fd', fdAmount: 4999 }));
 assert.strictEqual(fdCreditPlaceholderPan('9251283215'), 'JCFBC8321F');
 assert.strictEqual(
   creditCardProfileError({

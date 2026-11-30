@@ -186,7 +186,7 @@ export class CreateLeadDto {
   @IsIn([...CREDIT_CARD_KINDS], { message: 'Select FD Credit Card or Normal Credit Card.' })
   creditCardKind?: string;
 
-  @ValidateIf((o) => isCreditCardFd(o) && o.fdAmount != null)
+  @ValidateIf((o) => isCreditCardFd(o))
   @IsNumber({}, { message: 'Enter FD amount.' })
   @Min(MIN_FD_CREDIT_AMOUNT, { message: FD_AMOUNT_MIN_ERROR })
   fdAmount?: number;
