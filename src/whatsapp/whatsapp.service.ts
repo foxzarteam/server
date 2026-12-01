@@ -11,8 +11,18 @@ import { isVehicleLoanCategory } from '../leads/loan-rules';
 import { normalizeStoredCategory } from '../leads/lead-present';
 import { isStoredLoanCategory } from '../wallet/loan-amount';
 import { SUPABASE_CLIENT } from '../config/supabase';
+import { sleep } from '../common/sleep';
 import { isGreeting, pickBotReply } from './whatsapp-bot-rules';
 import { allowRateLimitedAction } from '../security/rate-limit';
+import { enquiryToListItem } from './whatsapp-admin-list';
+import {
+  WA_DELIVERY_ATTEMPTS,
+  WA_DELIVERY_RETRY_MS,
+  WA_GRAPH_SEND_BACKOFF_MS,
+  WA_LEAD_LOOKUP_MS,
+  WA_STATUS_RETRY_MS,
+  WA_TEMPLATE_RETRY_MS,
+} from './whatsapp-timing';
 import {
   adminCustomerName,
   asChat,
@@ -265,13 +275,13 @@ export class WhatsappService implements OnModuleInit {
   /** A message Meta accepted can still fail on the phone. Show that on the same bubble. */
   private async applyDeliveryUpdates(updates: WhatsappDeliveryUpdate[]): Promise<void> {
     for (const update of updates) {
-      for (let attempt = 0; attempt < 10; attempt += 1) {
+      for (let attempt = 0; attempt < WA_DELIVERY_ATTEMPTS; attempt += 1) {
         const hinted = canonicalWhatsappPhone(update.phone);
         const row =
           (await this.enquiryStore.findByWaMessageId(update.waMessageId)) ??
           (hinted ? await this.readByPhone(hinted) : null);
         if (!row) {
-          await new Promise((resolve) => setTimeout(resolve, 300));
+          await sleep(WA_DELIVERY_RETRY_MS);
           continue;
         }
         let applied = false;
@@ -284,7 +294,7 @@ export class WhatsappService implements OnModuleInit {
           await this.noteDelivery(current.phone, target.id, update.status, update.error);
         });
         if (applied) break;
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await sleep(WA_DELIVERY_RETRY_MS);
       }
     }
   }
@@ -362,25 +372,11 @@ export class WhatsappService implements OnModuleInit {
     const rows = (data as EnquiryRow[]) ?? [];
     const applicationNames = await this.applicationNames(rows.map((row) => row.phone));
     const opened = rows.map((row) => ({ row, chat: asChat(row.chat) }));
-    const templates = await this.liveTemplates(opened.map((item) => item.chat.messages.at(-1)).filter((item) => item != null));
     return {
       total: count ?? rows.length,
       page: safePage,
       pageSize,
-      rows: opened.map(({ row, chat }) => {
-      const last = chat.messages[chat.messages.length - 1];
-      return {
-        id: row.id,
-        phone: row.phone,
-        profileName: adminCustomerName(chat.profileName, applicationNames.get(row.phone) || ''),
-        lastMessage:
-          (last ? adminBubbleText(last.id, last.text, templates.get(liveTemplateKey(last.id, last.text)) ?? null).trim() : '') ||
-          (last?.waType === 'image' ? 'Photo' : last?.filename || (last?.waType === 'document' ? 'File' : last?.waType) || ''),
-        lastChatAt: row.last_chat_at,
-        createdAt: row.created_at,
-        unreadCount: unreadCustomerCount(chat),
-      };
-    }),
+      rows: opened.map(({ row, chat }) => enquiryToListItem(row, chat, applicationNames.get(row.phone) || '')),
     };
   }
 
@@ -897,7 +893,7 @@ export class WhatsappService implements OnModuleInit {
     for (let attempt = 0; attempt < 6; attempt += 1) {
       const saved = await this.appendMessages(phone, profileName, incoming, waPhoneNumberId);
       if (saved) return true;
-      await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+      await sleep(WA_GRAPH_SEND_BACKOFF_MS * (attempt + 1));
     }
     console.error('WhatsappService.persistInbound failed', phone, incoming.map((item) => item.id).join(','));
     return false;
@@ -1237,7 +1233,7 @@ export class WhatsappService implements OnModuleInit {
     if (history && [...history].some((id) => isLoanKycMessageId(id))) return true;
     const applied = await Promise.race([
       this.applicationOnPhone(phone),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), WA_LEAD_LOOKUP_MS)),
     ]);
     if (applied === true) {
       this.rememberKycPhone(phone);
@@ -1343,7 +1339,7 @@ export class WhatsappService implements OnModuleInit {
       message.sendError = sent.error || 'WhatsApp send failed';
       console.error('WhatsappService.sendUnderReviewOnce', message.sendError);
       if (attempt < 1) {
-        await new Promise((resolve) => setTimeout(resolve, 4_000));
+        await sleep(WA_STATUS_RETRY_MS);
         return this.sendUnderReviewOnce(mobile, name, attempt + 1);
       }
       return;
@@ -1388,7 +1384,7 @@ export class WhatsappService implements OnModuleInit {
       message.sendError = sent.error || 'WhatsApp send failed';
       console.error('WhatsappService.sendRejectedOnce', message.sendError);
       if (attempt < 1) {
-        await new Promise((resolve) => setTimeout(resolve, 4_000));
+        await sleep(WA_STATUS_RETRY_MS);
         return this.sendRejectedOnce(mobile, name, attempt + 1);
       }
       return;
@@ -1501,7 +1497,7 @@ export class WhatsappService implements OnModuleInit {
     if (this.kycInflight.has(flightKey)) return;
     this.kycInflight.add(flightKey);
 
-    const retryWaitMs = [4_000, 8_000, 20_000];
+    const retryWaitMs = WA_TEMPLATE_RETRY_MS;
     const templateName = applyConfirmTemplateName(category, creditCardKind);
     try {
       const settings = this.settings.peekEffective() ?? (await this.settings.getEffective());
@@ -1545,7 +1541,7 @@ export class WhatsappService implements OnModuleInit {
         if (attempt > 0) {
           const again = await this.readByPhone(phone);
           if (applyConfirmAlreadySent(again?.chat.messages ?? [], category, phone)) return;
-          await new Promise((resolve) => setTimeout(resolve, retryWaitMs[attempt - 1]));
+          await sleep(retryWaitMs[attempt - 1] ?? 0);
         }
         let sent: { ok: boolean; error?: string; messageId?: string } = { ok: false, error: lastError };
         for (const lang of languages) {
@@ -1591,7 +1587,7 @@ export class WhatsappService implements OnModuleInit {
     if (this.kycInflight.has(phone)) return;
     this.kycInflight.add(phone);
 
-    const retryWaitMs = [4_000, 8_000, 20_000, 45_000];
+    const retryWaitMs = WA_TEMPLATE_RETRY_MS;
     try {
       const settings = this.settings.peekEffective() ?? (await this.settings.getEffective());
       const token = settings.accessToken.trim().replace(/^bearer\s+/i, '').trim();
@@ -1656,7 +1652,7 @@ export class WhatsappService implements OnModuleInit {
             this.rememberKycPhone(phone);
             return;
           }
-          await new Promise((resolve) => setTimeout(resolve, retryWaitMs[attempt - 1]));
+          await sleep(retryWaitMs[attempt - 1] ?? 0);
         }
         let sent: { ok: boolean; error?: string; messageId?: string } = { ok: false, error: lastError };
         for (const lang of languages) {
