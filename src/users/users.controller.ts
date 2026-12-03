@@ -113,6 +113,7 @@ export class UsersController {
       throw new UnauthorizedException('Unauthorized');
     }
     const data = await this.usersService.getKycStatus(userId);
+    if (!data) throw new UnauthorizedException('Unauthorized');
     return { success: true, data };
   }
 

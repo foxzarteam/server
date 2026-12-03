@@ -489,8 +489,9 @@ export class UsersService {
   async getKycStatus(userId: string): Promise<{
     kyc_status: PartnerKycStatus;
     can_submit: boolean;
-  }> {
+  } | null> {
     const user = await this.getById(userId);
+    if (!user || user.is_active === false) return null;
     const kyc_status = this.kycStatusOf(user);
     return {
       kyc_status,
