@@ -12,6 +12,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   StreamableFile,
   UnauthorizedException,
@@ -150,8 +151,13 @@ export class UsersController {
   @Get('admin/:id/kyc-file/:kind')
   @UseGuards(AdminCrmGuard)
   @Header('Cache-Control', 'private, max-age=60')
-  async adminGetKycFile(@Param('id') id: string, @Param('kind') kind: string) {
-    const result = await this.usersService.getKycFile(id, kind);
+  async adminGetKycFile(
+    @Param('id') id: string,
+    @Param('kind') kind: string,
+    @Query('i') i?: string,
+  ) {
+    const index = Number.parseInt(String(i ?? '0'), 10);
+    const result = await this.usersService.getKycFile(id, kind, Number.isFinite(index) ? index : 0);
     if (!result.ok) throw new NotFoundException();
     return new StreamableFile(result.body, {
       type: result.contentType,

@@ -71,7 +71,7 @@ function fileExt(file: { buffer: Buffer; filename: string; mimeType: string }): 
 }
 
 function parseKycFile(raw: unknown, label: string): { buffer: Buffer; filename: string; mimeType: string } {
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(`${label} is required`);
   }
   const obj = raw as Record<string, unknown>;
@@ -83,6 +83,33 @@ function parseKycFile(raw: unknown, label: string): { buffer: Buffer; filename: 
   if (!buffer.length) throw new Error(`${label} is required`);
   if (buffer.length > KYC_MAX_BYTES) throw new Error(`${label} must be 2 MB or smaller`);
   return { buffer, filename, mimeType };
+}
+
+function parseKycFiles(raw: unknown, label: string, max: number): ReturnType<typeof parseKycFile>[] {
+  const list = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
+  if (!list.length) throw new Error(`${label} is required`);
+  if (list.length > max) throw new Error(`${label}: maximum ${max} files`);
+  return list.map((item, index) => parseKycFile(item, `${label} ${index + 1}`));
+}
+
+function parseStoredKycPaths(stored: string): string[] {
+  const value = stored.trim();
+  if (!value) return [];
+  if (value.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.map((item) => String(item ?? '').trim()).filter(Boolean);
+      }
+    } catch {
+      /* single path */
+    }
+  }
+  return value.split('|').map((item) => item.trim()).filter(Boolean);
+}
+
+function encodeStoredKycPaths(paths: string[]): string {
+  return paths.filter(Boolean).join('|');
 }
 
 @Injectable()
@@ -418,8 +445,12 @@ export class UsersService {
     }
     if (!data) return;
     const row = data as Record<string, unknown>;
-    const keys = [row.aadhaar_path, row.pan_card_path, row.selfie_path]
-      .map((value) => this.kycObjectKey(String(value ?? '')))
+    const keys = [
+      ...parseStoredKycPaths(String(row.aadhaar_path ?? '')),
+      String(row.pan_card_path ?? ''),
+      String(row.selfie_path ?? ''),
+    ]
+      .map((value) => this.kycObjectKey(value))
       .filter((key) => key.startsWith('kyc/'));
     for (const key of keys) {
       const removed = await r2DeleteObject(key);
@@ -492,16 +523,18 @@ export class UsersService {
       submitted_at: row.submitted_at,
       reviewed_at: row.reviewed_at,
       files: {
-        aadhaar: Boolean(row.aadhaar_path),
+        aadhaar: parseStoredKycPaths(String(row.aadhaar_path ?? '')).length > 0,
         panCard: Boolean(row.pan_card_path),
         selfie: Boolean(row.selfie_path),
       },
+      aadhaarCount: parseStoredKycPaths(String(row.aadhaar_path ?? '')).length,
     };
   }
 
   async getKycFile(
     userId: string,
     kind: string,
+    index = 0,
   ): Promise<
     { ok: true; body: Buffer; contentType: string; filename: string } | { ok: false }
   > {
@@ -520,14 +553,23 @@ export class UsersService {
     };
     const stored = pathMap[kind as KycFileKind].trim();
     if (!stored) return { ok: false };
-    const key = stored.replace(/^https?:\/\/[^/]+\//, '').replace(/^\/+/, '');
+    const paths = kind === 'aadhaar' ? parseStoredKycPaths(stored) : [stored];
+    const slot = Number.isInteger(index) && index >= 0 ? index : 0;
+    const chosen = paths[slot];
+    if (!chosen) return { ok: false };
+    const key = this.kycObjectKey(chosen);
     const file = await r2GetObject(key);
     if (!file.ok) return { ok: false };
+    const filename = kycDownloadFilename(kind, file.contentType);
+    const numbered =
+      kind === 'aadhaar' && paths.length > 1
+        ? filename.replace(/^aadhaar/, `aadhaar-${slot + 1}`)
+        : filename;
     return {
       ok: true,
       body: file.body,
       contentType: file.contentType,
-      filename: kycDownloadFilename(kind, file.contentType),
+      filename: numbered,
     };
   }
 
@@ -544,19 +586,18 @@ export class UsersService {
       return { ok: false, error: 'KYC is already submitted. Wait for admin review.' };
     }
 
-    let aadhaar;
+    let aadhaarFiles;
     let panCard;
     let selfie;
     try {
-      aadhaar = parseKycFile(dto.aadhaar, 'Aadhaar');
+      aadhaarFiles = parseKycFiles(dto.aadhaar, 'Aadhaar', 2);
       panCard = parseKycFile(dto.panCard, 'PAN card');
       selfie = parseKycFile(dto.selfie, 'Selfie');
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : 'Upload the required documents' };
     }
 
-    const uploads: { kind: KycFileKind; file: ReturnType<typeof parseKycFile> }[] = [
-      { kind: 'aadhaar', file: aadhaar },
+    const singles: { kind: Exclude<KycFileKind, 'aadhaar'>; file: ReturnType<typeof parseKycFile> }[] = [
       { kind: 'panCard', file: panCard },
       { kind: 'selfie', file: selfie },
     ];
@@ -565,7 +606,26 @@ export class UsersService {
       panCard: '',
       selfie: '',
     };
-    for (const item of uploads) {
+    const aadhaarKeys: string[] = [];
+    for (let i = 0; i < aadhaarFiles.length; i += 1) {
+      const file = aadhaarFiles[i]!;
+      const ext = fileExt(file);
+      if (!ext) return { ok: false, error: 'Use JPG, PNG, WEBP, or PDF documents.' };
+      const key = `kyc/${uid}/aadhaar-${i + 1}.${ext}`;
+      const contentType =
+        ext === 'pdf'
+          ? 'application/pdf'
+          : ext === 'jpg'
+            ? 'image/jpeg'
+            : ext === 'png'
+              ? 'image/png'
+              : 'image/webp';
+      const uploaded = await r2PutObject({ key, body: file.buffer, contentType });
+      if (!uploaded.ok) return uploaded;
+      aadhaarKeys.push(key);
+    }
+    paths.aadhaar = encodeStoredKycPaths(aadhaarKeys);
+    for (const item of singles) {
       const ext = fileExt(item.file);
       if (!ext) return { ok: false, error: 'Use JPG, PNG, WEBP, or PDF documents.' };
       if (item.kind === 'selfie' && ext === 'pdf') {
