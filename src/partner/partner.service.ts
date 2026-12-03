@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { TABLE_PARTNER, TABLE_PRODUCTS } from '../common/constants';
+import { TABLE_CATEGORY, TABLE_PRODUCT } from '../common/constants';
 import { SUPABASE_CLIENT } from '../config/supabase';
 import { r2GetObject, r2PublicBaseUrl, r2PutObject } from '../storage/r2';
 
@@ -21,7 +21,7 @@ export class PartnerService {
   constructor(@Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient) {}
 
   private get table() {
-    return this.supabase.from(TABLE_PARTNER);
+    return this.supabase.from(TABLE_PRODUCT);
   }
 
   private normalizeServiceId(raw: string): string {
@@ -113,7 +113,7 @@ export class PartnerService {
 
   private async loadSortOrderTitleMap(): Promise<Map<number, string>> {
     const { data, error } = await this.supabase
-      .from(TABLE_PRODUCTS)
+      .from(TABLE_CATEGORY)
       .select('sort_order, title');
 
     if (error) {

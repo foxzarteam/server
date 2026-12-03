@@ -2,12 +2,14 @@ export const TABLE_OTP_SESSIONS = 'otp_sessions';
 export const TABLE_USERS = 'users';
 export const TABLE_PARTNER_KYC = 'partner_kyc';
 export const TABLE_LEADS = 'leads';
-export const TABLE_PRODUCTS = 'products';
+/** Loan/insurance page catalog (slugs, limits). Not `product` (All Products cards). */
+export const TABLE_CATEGORY = 'category';
+/** All Products catalog cards. Not `category` (loan/insurance pages) and not partner KYC. */
+export const TABLE_PRODUCT = 'product';
 /** Insurance subtypes (life / health / motor / cyber / future rows). */
 export const TABLE_INSURANCE_TYPES = 'insurance_types';
 /** Vehicle loan subtypes (new car, taxi, tractor, and later rows). */
 export const TABLE_VEHICLE_CATEGORIES = 'vehicle_categories';
-export const TABLE_PARTNER = 'partner';
 export const TABLE_PAYMENT_ACCOUNTS = 'payment_accounts';
 export const TABLE_WALLET = 'wallet';
 /** Admin/staff panel users (`public.auth`). */

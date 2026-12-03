@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { TABLE_LEADS, TABLE_PARTNER, TABLE_USERS } from '../common/constants';
+import { TABLE_LEADS, TABLE_PRODUCT, TABLE_USERS } from '../common/constants';
 import { SUPABASE_CLIENT } from '../config/supabase';
 import type { DashboardStats } from './admin.types';
 
@@ -15,7 +15,7 @@ export class AdminStatsService {
         .select('*', { count: 'exact', head: true })
         .eq('is_active', true),
       this.supabase.from(TABLE_USERS).select('*', { count: 'exact', head: true }),
-      this.supabase.from(TABLE_PARTNER).select('*', { count: 'exact', head: true }),
+      this.supabase.from(TABLE_PRODUCT).select('*', { count: 'exact', head: true }),
     ]);
 
     if (leadsRes.error && process.env.NODE_ENV !== 'production') {

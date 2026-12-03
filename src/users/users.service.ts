@@ -16,18 +16,11 @@ import {
 } from './users.dto';
 
 const KYC_MAX_BYTES = 2 * 1024 * 1024;
-const KYC_FILE_KINDS = ['aadhaarFront', 'aadhaarBack', 'panCard', 'selfie'] as const;
+const KYC_FILE_KINDS = ['aadhaar', 'panCard', 'selfie'] as const;
 type KycFileKind = (typeof KYC_FILE_KINDS)[number];
 
 function kycDownloadFilename(kind: string, contentType: string): string {
-  const base =
-    kind === 'aadhaarFront'
-      ? 'aadhaar-front'
-      : kind === 'aadhaarBack'
-        ? 'aadhaar-back'
-        : kind === 'panCard'
-          ? 'pan-card'
-          : 'selfie';
+  const base = kind === 'aadhaar' ? 'aadhaar' : kind === 'panCard' ? 'pan-card' : 'selfie';
   const mime = contentType.toLowerCase();
   const ext = mime.includes('pdf')
     ? 'pdf'
@@ -414,7 +407,7 @@ export class UsersService {
 
     const { data, error } = await this.supabase
       .from(TABLE_PARTNER_KYC)
-      .select('aadhaar_front_path, aadhaar_back_path, pan_card_path, selfie_path')
+      .select('aadhaar_path, pan_card_path, selfie_path')
       .eq('user_id', userId)
       .maybeSingle();
     if (error) {
@@ -425,12 +418,7 @@ export class UsersService {
     }
     if (!data) return;
     const row = data as Record<string, unknown>;
-    const keys = [
-      row.aadhaar_front_path,
-      row.aadhaar_back_path,
-      row.pan_card_path,
-      row.selfie_path,
-    ]
+    const keys = [row.aadhaar_path, row.pan_card_path, row.selfie_path]
       .map((value) => this.kycObjectKey(String(value ?? '')))
       .filter((key) => key.startsWith('kyc/'));
     for (const key of keys) {
@@ -504,8 +492,7 @@ export class UsersService {
       submitted_at: row.submitted_at,
       reviewed_at: row.reviewed_at,
       files: {
-        aadhaarFront: Boolean(row.aadhaar_front_path),
-        aadhaarBack: Boolean(row.aadhaar_back_path),
+        aadhaar: Boolean(row.aadhaar_path),
         panCard: Boolean(row.pan_card_path),
         selfie: Boolean(row.selfie_path),
       },
@@ -521,14 +508,13 @@ export class UsersService {
     if (!(KYC_FILE_KINDS as readonly string[]).includes(kind)) return { ok: false };
     const { data, error } = await this.supabase
       .from(TABLE_PARTNER_KYC)
-      .select('aadhaar_front_path, aadhaar_back_path, pan_card_path, selfie_path')
+      .select('aadhaar_path, pan_card_path, selfie_path')
       .eq('user_id', userId.trim())
       .maybeSingle();
     if (error || !data) return { ok: false };
     const row = data as Record<string, unknown>;
     const pathMap: Record<KycFileKind, string> = {
-      aadhaarFront: String(row.aadhaar_front_path ?? ''),
-      aadhaarBack: String(row.aadhaar_back_path ?? ''),
+      aadhaar: String(row.aadhaar_path ?? ''),
       panCard: String(row.pan_card_path ?? ''),
       selfie: String(row.selfie_path ?? ''),
     };
@@ -558,13 +544,11 @@ export class UsersService {
       return { ok: false, error: 'KYC is already submitted. Wait for admin review.' };
     }
 
-    let aadhaarFront;
-    let aadhaarBack;
+    let aadhaar;
     let panCard;
     let selfie;
     try {
-      aadhaarFront = parseKycFile(dto.aadhaarFront, 'Aadhaar front');
-      aadhaarBack = parseKycFile(dto.aadhaarBack, 'Aadhaar back');
+      aadhaar = parseKycFile(dto.aadhaar, 'Aadhaar');
       panCard = parseKycFile(dto.panCard, 'PAN card');
       selfie = parseKycFile(dto.selfie, 'Selfie');
     } catch (err) {
@@ -572,14 +556,12 @@ export class UsersService {
     }
 
     const uploads: { kind: KycFileKind; file: ReturnType<typeof parseKycFile> }[] = [
-      { kind: 'aadhaarFront', file: aadhaarFront },
-      { kind: 'aadhaarBack', file: aadhaarBack },
+      { kind: 'aadhaar', file: aadhaar },
       { kind: 'panCard', file: panCard },
       { kind: 'selfie', file: selfie },
     ];
     const paths: Record<KycFileKind, string> = {
-      aadhaarFront: '',
-      aadhaarBack: '',
+      aadhaar: '',
       panCard: '',
       selfie: '',
     };
@@ -612,8 +594,7 @@ export class UsersService {
       account_holder: dto.accountHolder.trim(),
       account_number: dto.accountNumber.trim(),
       ifsc: dto.ifsc.trim().toUpperCase(),
-      aadhaar_front_path: paths.aadhaarFront,
-      aadhaar_back_path: paths.aadhaarBack,
+      aadhaar_path: paths.aadhaar,
       pan_card_path: paths.panCard,
       selfie_path: paths.selfie,
       submitted_at: now,

@@ -110,10 +110,7 @@ export class SubmitPartnerKycDto {
   ifsc: string;
 
   @Allow()
-  aadhaarFront: unknown;
-
-  @Allow()
-  aadhaarBack: unknown;
+  aadhaar: unknown;
 
   @Allow()
   panCard: unknown;

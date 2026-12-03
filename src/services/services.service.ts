@@ -7,7 +7,7 @@ import {
   type InsuranceTypePublic,
   type VehicleCategoryPublic,
 } from '../catalog/catalog';
-import { TABLE_INSURANCE_TYPES, TABLE_PRODUCTS, TABLE_VEHICLE_CATEGORIES } from '../common/constants';
+import { TABLE_CATEGORY, TABLE_INSURANCE_TYPES, TABLE_VEHICLE_CATEGORIES } from '../common/constants';
 import { SUPABASE_CLIENT } from '../config/supabase';
 import type { PublicCatalog, ServicePublic } from './services.dto';
 import { AdminUpdateServiceDto } from './services.dto';
@@ -29,7 +29,7 @@ export class ServicesService {
   constructor(@Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient) {}
 
   private get table() {
-    return this.supabase.from(TABLE_PRODUCTS);
+    return this.supabase.from(TABLE_CATEGORY);
   }
 
   private invalidateCatalogCache() {

@@ -83,9 +83,9 @@ export const OPENAPI_SPEC = {
                     type: 'string',
                     example: 'personal_loan',
                     description:
-                      'Lead category = product slug with underscores (personal-loan → personal_loan). New products come from public.products.',
+                      'Lead category = page slug with underscores (personal-loan → personal_loan). Rows come from public.category.',
                   },
-                  requiredAmount: { type: 'number', example: 500000, description: 'Personal loan only. Min and max come from products.limit_start and products.limit_end.' },
+                  requiredAmount: { type: 'number', example: 500000, description: 'Personal loan only. Min and max come from category.limit_start and category.limit_end.' },
                   netMonthlyIncome: { type: 'number', example: 45000 },
                   insType: {
                     type: 'string',
