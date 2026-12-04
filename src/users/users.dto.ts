@@ -14,6 +14,18 @@ import {
 export const PARTNER_KYC_STATUSES = ['pending', 'submitted', 'approved', 'rejected'] as const;
 export type PartnerKycStatus = (typeof PARTNER_KYC_STATUSES)[number];
 
+export const PARTNER_CATEGORIES = [
+  'Individual',
+  'CA / Accountant',
+  'Car Dealer',
+  'Insurance Agent',
+  'Loan Agent / DSA',
+  'Business Owner',
+  'Financial Consultant',
+  'Other',
+] as const;
+export type PartnerCategory = (typeof PARTNER_CATEGORIES)[number];
+
 export class UpdateProfileDto {
   @IsOptional()
   @IsString()
@@ -51,6 +63,10 @@ export class AdminCreateUserDto {
   @Matches(/^\d{4}$/, { message: 'password must be 4 digits' })
   mpin: string;
 
+  @IsString()
+  @IsIn(PARTNER_CATEGORIES, { message: 'Select a partner category' })
+  partnerCategory: PartnerCategory;
+
   @IsOptional()
   @IsIn(PARTNER_KYC_STATUSES)
   kycStatus?: PartnerKycStatus;
@@ -82,6 +98,10 @@ export class AdminUpdateUserDto {
   @IsOptional()
   @IsIn(PARTNER_KYC_STATUSES)
   kycStatus?: PartnerKycStatus;
+
+  @IsOptional()
+  @IsIn(PARTNER_CATEGORIES, { message: 'Select a partner category' })
+  partnerCategory?: PartnerCategory;
 }
 
 export class SubmitPartnerKycDto {

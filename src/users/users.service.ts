@@ -268,8 +268,13 @@ export class UsersService {
       is_active: true,
       is_logged_in: false,
       kyc_status: dto.kycStatus ?? 'pending',
+      partner_category: dto.partnerCategory,
     };
     let { data, error } = await this.users.insert(row).select().single();
+    if (error && isMissingColumn(error.message ?? '', 'partner_category')) {
+      delete row.partner_category;
+      ({ data, error } = await this.users.insert(row).select().single());
+    }
     if (error && isMissingColumn(error.message ?? '', 'kyc_status')) {
       delete row.kyc_status;
       ({ data, error } = await this.users.insert(row).select().single());
@@ -354,10 +359,16 @@ export class UsersService {
         payload.updated_at = now;
       }
     }
+    if (dto.partnerCategory != null) payload.partner_category = dto.partnerCategory;
 
     if (Object.keys(payload).length === 1) return null;
 
     let { data, error } = await this.users.update(payload).eq('id', id).select().single();
+    if (error && isMissingColumn(error.message ?? '', 'partner_category') && 'partner_category' in payload) {
+      delete payload.partner_category;
+      if (Object.keys(payload).length === 1) return null;
+      ({ data, error } = await this.users.update(payload).eq('id', id).select().single());
+    }
     if (error && isMissingColumn(error.message ?? '', 'kyc_status') && 'kyc_status' in payload) {
       delete payload.kyc_status;
       if (Object.keys(payload).length === 1) return null;
