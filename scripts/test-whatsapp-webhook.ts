@@ -811,6 +811,18 @@ assert.strictEqual(templateMetaId('call_not_answered_followup'), '14298742620358
 assert.strictEqual(templateMetaId('reject_template'), '2397652557726837');
 assert.strictEqual(templateMetaId('improve_cibil_score'), '2490611038136927');
 assert.strictEqual(findAdminWaTemplate('improve_cibil_score')?.kyc, false);
+const improveCibilView = adminBubbleText('tpl:improve_cibil_score:1:ab', 'Dear Gaurav Ji,', {
+  name: 'improve_cibil_score',
+  language: 'en',
+  components: [
+    {
+      type: 'BODY',
+      text: 'Dear {{1}} Ji,\n\nYour personal loan could not be approved, but we can still provide you 3 good options:',
+    },
+  ],
+});
+assert.ok(improveCibilView.startsWith('Dear Gaurav Ji,'));
+assert.ok(!/Ji Ji/i.test(improveCibilView));
 assert.strictEqual(templateMetaId('self_employed_kyc'), '1143750884876894');
 assert.strictEqual(
   liveTemplateKey(

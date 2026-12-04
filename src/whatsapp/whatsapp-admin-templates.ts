@@ -129,13 +129,18 @@ export function pickApprovedTemplate(
   return approved[0] ?? null;
 }
 
+/** Meta copy already has "Ji" after {{1}}. Do not keep it on the name or the inbox shows "Ji Ji". */
+function stripTrailingJi(name: string): string {
+  return name.replace(/(\s+ji)+\s*$/i, '').trim();
+}
+
 function nameFromShortTemplate(stored: string): string {
   const namaste = stored.match(/^Namaste\s+(.+?)\s+ji[,.]?$/i);
-  if (namaste?.[1]) return namaste[1].trim();
+  if (namaste?.[1]) return stripTrailingJi(namaste[1]);
   const dearOnly = stored.match(/^Dear\s+(.+?)\.?$/i);
-  if (dearOnly?.[1]) return dearOnly[1].trim();
+  if (dearOnly?.[1]) return stripTrailingJi(dearOnly[1]);
   const dearLead = stored.match(/^Dear\s+([^,\n.]+)/i);
-  return dearLead?.[1]?.trim() ?? '';
+  return stripTrailingJi(dearLead?.[1]?.trim() ?? '');
 }
 
 const STALE_KYC_COPY =
@@ -165,7 +170,13 @@ export function adminBubbleText(
   if (!name) return stored;
   const built = buildAdminTemplateSend('1000000000', template, name);
   if ('error' in built) return stored;
-  if (STALE_KYC_COPY.test(stored) || stored.trim().length < built.text.length) return built.text;
+  if (
+    STALE_KYC_COPY.test(stored) ||
+    stored.trim().length < built.text.length ||
+    /(\s+ji){2,}/i.test(stored)
+  ) {
+    return built.text;
+  }
   return stored;
 }
 
@@ -188,11 +199,13 @@ function placeholderCount(text: string): number | null {
 }
 
 function fill(text: string, name: string): string {
-  return text.replace(/\{\{\s*\d+\s*\}\}/g, name);
+  const value = stripTrailingJi(name) || name.trim();
+  return text.replace(/\{\{\s*\d+\s*\}\}/g, value);
 }
 
 function textParams(count: number, name: string): { type: 'text'; text: string }[] {
-  return Array.from({ length: count }, () => ({ type: 'text' as const, text: name }));
+  const value = stripTrailingJi(name) || name.trim();
+  return Array.from({ length: count }, () => ({ type: 'text' as const, text: value }));
 }
 
 export function buildAdminTemplateSend(
