@@ -58,6 +58,7 @@ export const LEAD_CATEGORY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 export { INS_TYPE_SLUG_PATTERN };
 
 export const LOAN_AMT_VALUES = [
+  '50000_100000',
   '25000_100000',
   '100000_200000',
   '200000_300000',

@@ -77,7 +77,8 @@ assert(
   'product change on approved lead is admin-only',
 );
 
-assert(amountFromLoanAmtRange('25000_100000') === 62500, 'range midpoint');
+assert(amountFromLoanAmtRange('50000_100000') === 75000, 'range midpoint');
+assert(amountFromLoanAmtRange('25000_100000') === 62500, 'legacy range midpoint');
 assert(amountFromLoanAmtRange('') === 0, 'empty range');
 assert(
   leadLoanAmount({ required_amount: 200000, loan_amt: '25000_100000' }) === 200000,

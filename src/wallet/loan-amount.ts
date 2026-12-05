@@ -13,7 +13,7 @@ function roundMoney(n: number): number {
   return Math.round(Math.max(0, n) * 100) / 100;
 }
 
-/** Midpoint of `25000_100000`-style range keys. */
+/** Midpoint of `50000_100000`-style range keys. */
 export function amountFromLoanAmtRange(loanAmt: unknown): number {
   const key = String(loanAmt ?? '').trim();
   if (!key) return 0;
