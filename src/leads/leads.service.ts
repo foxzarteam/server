@@ -560,8 +560,16 @@ export class LeadsService {
     let panHash: string;
     try {
       panHash = hashPan(panUpper);
-    } catch {
-      return { allowed: true };
+    } catch (err) {
+      this.logger.error(
+        `hashPan failed mobile=${mobileNumber}`,
+        err instanceof Error ? err.stack : undefined,
+      );
+      return {
+        allowed: false,
+        message: 'Could not verify PAN. Please try again.',
+        code: 'PAN_HASH_FAILED',
+      };
     }
 
     const hashes = await this.uniquePanHashesForMobile(mobileNumber);

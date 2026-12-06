@@ -1,6 +1,8 @@
 import { isVehicleLoanCategory } from '../leads/loan-rules';
 
-const SITE = 'https://apnizaroorat.com';
+const SITE = (process.env.PUBLIC_SITE_URL ?? process.env.SITE_URL ?? 'https://apnizaroorat.com')
+  .trim()
+  .replace(/\/+$/, '') || 'https://apnizaroorat.com';
 const LOAN_URL = `${SITE}/products/loans/`;
 const INSURANCE_URL = `${SITE}/products/insurance/`;
 const CREDIT_CARD_URL = `${SITE}/products/credit-card/`;

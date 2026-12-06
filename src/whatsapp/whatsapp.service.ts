@@ -162,13 +162,13 @@ export class WhatsappService implements OnModuleInit {
   ): void {
     const lead = leads.find((item) => String(item.full_name ?? '').trim()) ?? leads[0];
     if (!lead) return;
-    this.notifyApplicationKycStart({
-      leadId: String(lead.id ?? ''),
-      phone: mobile,
-      name: String(lead.full_name ?? ''),
-      category: String(lead.category ?? ''),
-      insType: lead.ins_type,
-    });
+      this.notifyApplicationKycStart({
+        leadId: String(lead.id ?? ''),
+        phone: mobile,
+        name: String(lead.full_name ?? ''),
+        category: String(lead.category ?? ''),
+        insType: lead.ins_type,
+      });
   }
 
   notifyApplicationKycStart(input: {
@@ -687,7 +687,7 @@ export class WhatsappService implements OnModuleInit {
     if (reply.sendError) {
       await this.waitPersist(phone, async () => {
         await this.noteSendError(phone, reply.id, reply.sendError || 'WhatsApp send failed');
-      });
+        });
     }
   }
 
@@ -1346,7 +1346,7 @@ export class WhatsappService implements OnModuleInit {
     }
     message.sent = true;
     await this.waitPersist(phone, async () => {
-      await this.appendMessage(phone, name, message, existing?.chat.waPhoneNumberId || '');
+    await this.appendMessage(phone, name, message, existing?.chat.waPhoneNumberId || '');
     });
   }
 
@@ -1391,7 +1391,7 @@ export class WhatsappService implements OnModuleInit {
     }
     message.sent = true;
     await this.waitPersist(phone, async () => {
-      await this.appendMessage(phone, name, message, existing?.chat.waPhoneNumberId || '');
+    await this.appendMessage(phone, name, message, existing?.chat.waPhoneNumberId || '');
     });
   }
 
@@ -1500,15 +1500,15 @@ export class WhatsappService implements OnModuleInit {
     const retryWaitMs = WA_TEMPLATE_RETRY_MS;
     const templateName = applyConfirmTemplateName(category, creditCardKind);
     try {
-      const settings = this.settings.peekEffective() ?? (await this.settings.getEffective());
-      const token = settings.accessToken.trim().replace(/^bearer\s+/i, '').trim();
-      const fromId = settings.phoneNumberId.replace(/\D/g, '');
+    const settings = this.settings.peekEffective() ?? (await this.settings.getEffective());
+    const token = settings.accessToken.trim().replace(/^bearer\s+/i, '').trim();
+    const fromId = settings.phoneNumberId.replace(/\D/g, '');
       const opened = await this.readByPhone(phone);
       if (applyConfirmAlreadySent(opened?.chat.messages ?? [], category, phone)) return;
-      if (!token || !fromId) {
+    if (!token || !fromId) {
         console.error('WhatsappService.dispatchApplyConfirm missing WhatsApp settings');
-        return;
-      }
+      return;
+    }
 
       const metaTemplate = await this.approvedAdminTemplate(token, templateName);
       const built = metaTemplate
@@ -1597,9 +1597,9 @@ export class WhatsappService implements OnModuleInit {
         kycTemplateAlreadySent(opened?.chat.messages ?? []) ||
         this.vehicleKycAlreadySent(opened?.chat.messages ?? [])
       ) {
-        this.rememberKycPhone(phone);
-        return;
-      }
+      this.rememberKycPhone(phone);
+      return;
+    }
       if (!token || !fromId) {
         console.error('WhatsappService.dispatchKycTemplate missing WhatsApp settings');
         return;
@@ -1617,27 +1617,27 @@ export class WhatsappService implements OnModuleInit {
           KYC_TEMPLATE,
           templateMetaId(KYC_TEMPLATE),
         );
-        return;
-      }
+      return;
+    }
       const bubbleText = built.text;
       const listedLang = metaTemplate.language?.trim() || KYC_TEMPLATE_LANG;
       const metaButtons = built.buttons;
 
       const prior = (opened?.chat.messages ?? []).filter((item) => isLoanKycMessageId(item.id)).at(-1);
-      const message: ChatMessage = {
+    const message: ChatMessage = {
         id: prior?.id || `tpl:${KYC_TEMPLATE}:${phone}`,
-        role: 'assistant',
+      role: 'assistant',
         text: bubbleText,
         at: prior?.at || new Date().toISOString(),
         sending: true,
-        replyBy: 'template',
-        kind: 'kyc',
-        waType: 'text',
+      replyBy: 'template',
+      kind: 'kyc',
+      waType: 'text',
         ...(metaButtons.length ? { buttons: metaButtons } : {}),
-      };
-      this.noteFlow(phone, message);
+    };
+    this.noteFlow(phone, message);
       await this.waitPersist(phone, async () => {
-        await this.appendMessage(phone, name, message);
+    await this.appendMessage(phone, name, message);
       });
 
       const languages = templateLanguageOrder(KYC_TEMPLATE, listedLang);
@@ -1868,13 +1868,13 @@ export class WhatsappService implements OnModuleInit {
     const before = (row.chat?.messages ?? []).map((item) => item.id).join('\n');
     const after = chat.messages.map((item) => item.id).join('\n');
     if (before === after) return;
-    const now = new Date().toISOString();
+      const now = new Date().toISOString();
     const { error } = await this.table
       .update({
-        chat,
+            chat,
         last_chat_at: chat.messages[chat.messages.length - 1]?.at || row.last_chat_at,
-        updated_at: now,
-      })
+            updated_at: now,
+          })
       .eq('id', row.id)
       .eq('updated_at', row.updated_at);
     if (error) console.error('WhatsappService.saveChatOrder', error.message);
