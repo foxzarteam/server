@@ -1602,8 +1602,8 @@ export class WhatsappService implements OnModuleInit {
     }
       if (!token || !fromId) {
         console.error('WhatsappService.dispatchKycTemplate missing WhatsApp settings');
-        return;
-      }
+      return;
+    }
 
       const metaTemplate = await this.approvedAdminTemplate(token, KYC_TEMPLATE);
       const person = kycBodyName(who);

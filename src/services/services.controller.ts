@@ -10,7 +10,7 @@ import {
   Patch,
   UseGuards,
 } from '@nestjs/common';
-import { AdminCrmGuard, AdminOnlyGuard } from '../common/admin-crm.guard';
+import { AdminCrmGuard, AdminOnlyGuard, AdminPanelGuard } from '../common/admin-crm.guard';
 import { AdminUpdateServiceDto } from './services.dto';
 import { ServicesService } from './services.service';
 
@@ -19,7 +19,7 @@ export class ServicesController {
   constructor(private readonly servicesService: ServicesService) {}
 
   @Get('admin/all')
-  @UseGuards(AdminCrmGuard)
+  @UseGuards(AdminPanelGuard)
   @HttpCode(HttpStatus.OK)
   async getAllForAdmin() {
     const services = await this.servicesService.getAll();
