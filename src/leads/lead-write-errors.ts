@@ -39,6 +39,9 @@ export function mapLeadWriteError(message: string | undefined | null): string {
     if (m.includes('employment')) {
       return 'Invalid employment type for personal loan.';
     }
+    if (m.includes('cibil')) {
+      return 'Select your CIBIL score.';
+    }
     if (m.includes('status')) {
       return 'Invalid application status.';
     }

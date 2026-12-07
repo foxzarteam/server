@@ -228,6 +228,18 @@ assert.strictEqual(
   'Invalid insurance type. Please try again.',
 );
 assert.strictEqual(
+  mapLeadWriteError(
+    'new row for relation "leads" violates check constraint "leads_cibil_band_check"',
+  ),
+  'Select your CIBIL score.',
+);
+assert.strictEqual(
+  mapLeadWriteError(
+    'new row for relation "leads" violates check constraint "leads_employment_type_check"',
+  ),
+  'Invalid employment type for personal loan.',
+);
+assert.strictEqual(
   mapLeadWriteError('something random'),
   'Failed to create lead. Please try again.',
 );
