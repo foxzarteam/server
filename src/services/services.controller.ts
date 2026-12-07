@@ -8,10 +8,11 @@ import {
   NotFoundException,
   Param,
   Patch,
+  Post,
   UseGuards,
 } from '@nestjs/common';
 import { AdminCrmGuard, AdminOnlyGuard, AdminPanelGuard } from '../common/admin-crm.guard';
-import { AdminUpdateServiceDto } from './services.dto';
+import { AdminCreateServiceDto, AdminUpdateServiceDto } from './services.dto';
 import { ServicesService } from './services.service';
 
 @Controller('services')
@@ -24,6 +25,14 @@ export class ServicesController {
   async getAllForAdmin() {
     const services = await this.servicesService.getAll();
     return { success: true, data: services };
+  }
+
+  @Post('admin')
+  @UseGuards(AdminCrmGuard)
+  @HttpCode(HttpStatus.CREATED)
+  async createForAdmin(@Body() dto: AdminCreateServiceDto) {
+    const service = await this.servicesService.create(dto);
+    return { success: true, data: service };
   }
 
   @Patch('admin/:id')

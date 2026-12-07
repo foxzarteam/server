@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import {
   FALLBACK_INSURANCE_TYPES,
@@ -10,10 +10,18 @@ import {
 import { TABLE_CATEGORY, TABLE_INSURANCE_TYPES, TABLE_VEHICLE_CATEGORIES } from '../common/constants';
 import { SUPABASE_CLIENT } from '../config/supabase';
 import type { PublicCatalog, ServicePublic } from './services.dto';
-import { AdminUpdateServiceDto } from './services.dto';
+import { AdminCreateServiceDto, AdminUpdateServiceDto } from './services.dto';
 
 const CATALOG_TTL_MS = 60_000;
 const MAX_RUPEE_LIMIT = 100_00_00_000;
+
+function normalizeCategorySlug(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
 
 function rupeeLimit(value: unknown): number | null {
   if (value == null || value === '') return null;
@@ -224,6 +232,50 @@ export class ServicesService {
     }
 
     return (data as Record<string, unknown>[]) || [];
+  }
+
+  async create(dto: AdminCreateServiceDto): Promise<Record<string, unknown>> {
+    const slug = normalizeCategorySlug(dto.slug);
+    if (!slug) {
+      throw new BadRequestException('Slug can only use letters, numbers, and hyphens.');
+    }
+    const limitStart = dto.limitStart ?? null;
+    const limitEnd = dto.limitEnd ?? null;
+    const empty = limitStart == null && limitEnd == null;
+    const pair = limitStart != null && limitEnd != null && limitEnd >= limitStart;
+    if (!empty && !pair) {
+      throw new BadRequestException('Set both limit start and limit end, and keep end at or above start.');
+    }
+
+    const now = new Date().toISOString();
+    const { data, error } = await this.table
+      .insert({
+        title: dto.title.trim(),
+        slug,
+        description: dto.description.trim(),
+        image_url: (dto.imageUrl ?? '').trim(),
+        sort_order: dto.sortOrder ?? 0,
+        is_active: dto.isActive !== false,
+        limit_start: limitStart,
+        limit_end: limitEnd,
+        created_at: now,
+        updated_at: now,
+      })
+      .select()
+      .single();
+    this.invalidateCatalogCache();
+
+    if (error) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.error('ServicesService.create', error);
+      }
+      if (error.code === '23505') {
+        throw new ConflictException('A category with this slug already exists.');
+      }
+      throw new BadRequestException('Could not create category.');
+    }
+
+    return data as Record<string, unknown>;
   }
 
   async updateById(id: string, dto: AdminUpdateServiceDto): Promise<Record<string, unknown> | null> {

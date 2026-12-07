@@ -35,6 +35,49 @@ export type PublicCatalog = {
   loanProducts: ServicePublic[];
 };
 
+export class AdminCreateServiceDto {
+  @IsString()
+  @MinLength(1)
+  title!: string;
+
+  @IsString()
+  @MinLength(1)
+  slug!: string;
+
+  @IsString()
+  @MinLength(1)
+  description!: string;
+
+  @IsOptional()
+  @IsString()
+  imageUrl?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  sortOrder?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }) => optionalRupee(value))
+  @ValidateIf((_obj, value) => value !== null)
+  @IsInt()
+  @Min(0)
+  @Max(100_00_00_000)
+  limitStart?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => optionalRupee(value))
+  @ValidateIf((_obj, value) => value !== null)
+  @IsInt()
+  @Min(0)
+  @Max(100_00_00_000)
+  limitEnd?: number | null;
+}
+
 export class AdminUpdateServiceDto {
   @IsOptional()
   @IsString()
