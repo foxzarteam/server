@@ -27,7 +27,7 @@ export const SELECTABLE_VEHICLE_CIBIL_BANDS = ['above_650', 'below_650', 'unknow
 export const MSG_NET_INCOME_MIN = 'Net monthly income must be at least ₹18,000';
 export const MSG_VEHICLE_NET_INCOME_MIN = 'Net monthly income must be at least ₹10,000';
 export const MSG_CIBIL_BELOW =
-  'Sorry, you are not eligible. A CIBIL score below 700 does not match the current eligibility criteria.';
+  'Sorry, A CIBIL score below 700 does not match the current eligibility criteria.';
 export const MSG_CIBIL_BELOW_650 =
   'Sorry, you are not eligible for this loan. A CIBIL score below 650 does not meet the current criteria.';
 export const MSG_EMI_HALF =

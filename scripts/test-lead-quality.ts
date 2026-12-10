@@ -112,11 +112,11 @@ assert.strictEqual(
 );
 assert.strictEqual(
   loanNotEligibleMessage({ netMonthlyIncome: 50000, cibilBand: 'below_700', hasExistingEmi: false, totalMonthlyEmi: 0 }),
-  'Sorry, you are not eligible. A CIBIL score below 700 does not match the current eligibility criteria.',
+  'Sorry, A CIBIL score below 700 does not match the current eligibility criteria.',
 );
 assert.strictEqual(
   loanNotEligibleMessage({ netMonthlyIncome: 50000, cibilBand: 'below_680', hasExistingEmi: false, totalMonthlyEmi: 0 }),
-  'Sorry, you are not eligible. A CIBIL score below 700 does not match the current eligibility criteria.',
+  'Sorry, A CIBIL score below 700 does not match the current eligibility criteria.',
 );
 assert.strictEqual(
   loanNotEligibleMessage({ netMonthlyIncome: 50000, cibilBand: 'above_700', hasExistingEmi: false, totalMonthlyEmi: 0 }),
@@ -124,7 +124,7 @@ assert.strictEqual(
 );
 assert.strictEqual(
   loanNotEligibleMessage({ netMonthlyIncome: 50000, cibilBand: 'unknown', hasExistingEmi: false, totalMonthlyEmi: 0 }),
-  'Sorry, you are not eligible. A CIBIL score below 700 does not match the current eligibility criteria.',
+  'Sorry, A CIBIL score below 700 does not match the current eligibility criteria.',
 );
 assert.ok(
   loanNotEligibleMessage({
