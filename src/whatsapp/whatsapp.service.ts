@@ -57,6 +57,7 @@ import {
   templateLanguageOrder,
   templateMetaId,
   templatePersonName,
+  nameFromShortTemplate,
   type MetaTemplateDefinition,
 } from './whatsapp-admin-templates';
 import {
@@ -80,7 +81,7 @@ import {
   applyConfirmTemplateName,
   buildApplyConfirmSend,
 } from './whatsapp-apply-confirm';
-import { isLoanKycMessageId, kycBodyName, kycTemplateAlreadySent, KYC_TEMPLATE, KYC_TEMPLATE_LANG } from './whatsapp-kyc';
+import { isLoanKycMessageId, kycBodyName, KYC_TEMPLATE, KYC_TEMPLATE_LANG } from './whatsapp-kyc';
 import { WhatsappSettings, WhatsappSettingsService } from './whatsapp-settings.service';
 import { whatsappSignatureOk } from './whatsapp-verify';
 import {
@@ -129,6 +130,8 @@ export class WhatsappService implements OnModuleInit {
   private kycTemplateSent = new Set<string>();
   /** One KYC send in flight per number, including Meta retries. */
   private kycInflight = new Set<string>();
+  /** Chats whose stuck KYC send is already being tried again. */
+  private kycResume = new Set<string>();
   private underReviewSent = new Set<string>();
   private rejectedSent = new Set<string>();
   /** Check Status already claimed for this phone, so a second tap does not wait or send again. */
@@ -155,7 +158,7 @@ export class WhatsappService implements OnModuleInit {
     this.warmTemplateMedia(settings);
   }
 
-  /** Fire-and-forget after OTP. One 2-button KYC template per phone, not per lead. */
+  /** Fire-and-forget after OTP or a new application. Each save tries Meta again. */
   notifyAfterOtpVerified(
     mobile: string,
     leads: { id?: string; full_name?: string; category?: string; ins_type?: string | null }[] = [],
@@ -422,6 +425,7 @@ export class WhatsappService implements OnModuleInit {
 
     const row = data as EnquiryRow;
     const chat = asChat(row.chat);
+    void this.resumeAbandonedKyc(row.phone, chat.profileName, chat.messages);
     await this.saveChatOrder(row, chat);
     const applicationNames = await this.applicationNames([row.phone]);
     const templates = await this.liveTemplates(chat.messages);
@@ -1395,17 +1399,6 @@ export class WhatsappService implements OnModuleInit {
     });
   }
 
-  private vehicleKycAlreadySent(
-    messages: { id?: string; sent?: boolean; sendError?: string; waMessageId?: string }[],
-  ): boolean {
-    return messages.some((item) => {
-      const id = String(item.id ?? '');
-      if (!id.startsWith('tpl:car_loan_150:') && !id.startsWith('tpl:vehicle_purchase_kyc:')) return false;
-      if (item.sendError) return false;
-      return item.sent === true || Boolean(item.waMessageId);
-    });
-  }
-
   private idfcUtmAlreadySent(
     messages: { id?: string; sent?: boolean; sendError?: string; waMessageId?: string }[],
   ): boolean {
@@ -1456,10 +1449,6 @@ export class WhatsappService implements OnModuleInit {
       const option = findAdminWaTemplate(templateId);
       if (!option) return;
       const existing = await this.readByPhone(phone);
-      if (this.vehicleKycAlreadySent(existing?.chat.messages ?? []) || kycTemplateAlreadySent(existing?.chat.messages ?? [])) {
-        this.rememberKycPhone(phone);
-        return;
-      }
       const result = await this.deliverAdminTemplate(
         option,
         phone,
@@ -1580,6 +1569,7 @@ export class WhatsappService implements OnModuleInit {
     _category: string,
     _leadId = '',
     _insType?: string | null,
+    resumeId = '',
   ): Promise<void> {
     const who = name.trim();
     if (!who || who.toLowerCase() === LEAD_DRAFT_FULL_NAME.toLowerCase()) return;
@@ -1588,22 +1578,40 @@ export class WhatsappService implements OnModuleInit {
     this.kycInflight.add(phone);
 
     const retryWaitMs = WA_TEMPLATE_RETRY_MS;
+    let messageId = '';
     try {
       const settings = this.settings.peekEffective() ?? (await this.settings.getEffective());
       const token = settings.accessToken.trim().replace(/^bearer\s+/i, '').trim();
       const fromId = settings.phoneNumberId.replace(/\D/g, '');
       const opened = await this.readByPhone(phone);
-      if (
-        kycTemplateAlreadySent(opened?.chat.messages ?? []) ||
-        this.vehicleKycAlreadySent(opened?.chat.messages ?? [])
-      ) {
-      this.rememberKycPhone(phone);
-      return;
-    }
+      const prior = resumeId
+        ? (opened?.chat.messages ?? []).find((item) => item.id === resumeId)
+        : undefined;
+      if (prior && !prior.sendError && (prior.sent || prior.waMessageId)) {
+        this.rememberKycPhone(phone);
+        return;
+      }
       if (!token || !fromId) {
-        console.error('WhatsappService.dispatchKycTemplate missing WhatsApp settings');
-      return;
-    }
+        const reason = 'WhatsApp settings are missing, so Meta was not called.';
+        console.error('WhatsappService.dispatchKycTemplate', reason);
+        const failed: ChatMessage = {
+          id: resumeId || `tpl:${KYC_TEMPLATE}:${phone}:${Date.now()}`,
+          role: 'assistant',
+          text: `Dear ${who},`,
+          at: prior?.at || new Date().toISOString(),
+          replyBy: 'template',
+          kind: 'kyc',
+          waType: 'text',
+          sent: false,
+          delivery: 'failed',
+          sendError: reason,
+        };
+        await this.waitPersist(phone, async () => {
+          await this.appendMessage(phone, name, failed);
+          await this.noteSendError(phone, failed.id, reason);
+        });
+        return;
+      }
 
       const metaTemplate = await this.approvedAdminTemplate(token, KYC_TEMPLATE);
       const person = kycBodyName(who);
@@ -1611,30 +1619,43 @@ export class WhatsappService implements OnModuleInit {
         ? buildAdminTemplateSend(phone, metaTemplate, person)
         : { error: 'WhatsApp did not return this template text.' as const };
       if (!metaTemplate || 'error' in built) {
-        console.error(
-          'WhatsappService.dispatchKycTemplate',
-          'error' in built ? built.error : 'missing template',
-          KYC_TEMPLATE,
-          templateMetaId(KYC_TEMPLATE),
-        );
-      return;
-    }
+        const reason = 'error' in built ? built.error : 'WhatsApp did not return this template text.';
+        console.error('WhatsappService.dispatchKycTemplate', reason, KYC_TEMPLATE, templateMetaId(KYC_TEMPLATE));
+        const failed: ChatMessage = {
+          id: resumeId || `tpl:${KYC_TEMPLATE}:${phone}:${Date.now()}`,
+          role: 'assistant',
+          text: `Dear ${person},`,
+          at: prior?.at || new Date().toISOString(),
+          replyBy: 'template',
+          kind: 'kyc',
+          waType: 'text',
+          sent: false,
+          delivery: 'failed',
+          sendError: reason,
+        };
+        await this.waitPersist(phone, async () => {
+          await this.appendMessage(phone, name, failed);
+          await this.noteSendError(phone, failed.id, reason);
+        });
+        return;
+      }
       const bubbleText = built.text;
       const listedLang = metaTemplate.language?.trim() || KYC_TEMPLATE_LANG;
       const metaButtons = built.buttons;
 
-      const prior = (opened?.chat.messages ?? []).filter((item) => isLoanKycMessageId(item.id)).at(-1);
     const message: ChatMessage = {
-        id: prior?.id || `tpl:${KYC_TEMPLATE}:${phone}`,
+        id: resumeId || `tpl:${KYC_TEMPLATE}:${phone}:${Date.now()}`,
       role: 'assistant',
         text: bubbleText,
         at: prior?.at || new Date().toISOString(),
         sending: true,
+        sendingAt: new Date().toISOString(),
       replyBy: 'template',
       kind: 'kyc',
       waType: 'text',
         ...(metaButtons.length ? { buttons: metaButtons } : {}),
     };
+    messageId = message.id;
     this.noteFlow(phone, message);
       await this.waitPersist(phone, async () => {
     await this.appendMessage(phone, name, message);
@@ -1645,10 +1666,8 @@ export class WhatsappService implements OnModuleInit {
       for (let attempt = 0; attempt <= retryWaitMs.length; attempt += 1) {
         if (attempt > 0) {
           const again = await this.readByPhone(phone);
-          if (
-            kycTemplateAlreadySent(again?.chat.messages ?? []) ||
-            this.vehicleKycAlreadySent(again?.chat.messages ?? [])
-          ) {
+          const current = again?.chat.messages.find((item) => item.id === message.id);
+          if (current && !current.sendError && (current.sent || current.waMessageId)) {
             this.rememberKycPhone(phone);
             return;
           }
@@ -1678,9 +1697,46 @@ export class WhatsappService implements OnModuleInit {
         if (!isRetryableWhatsappSend(lastError)) break;
       }
       console.error(`WhatsappService.dispatchKycTemplate …${phone.slice(-4)}`, lastError);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'WhatsApp send failed';
+      console.error(`WhatsappService.dispatchKycTemplate …${phone.slice(-4)}`, reason);
+      if (messageId) {
+        await this.waitPersist(phone, async () => {
+          await this.noteSendError(phone, messageId, reason);
+        });
+      }
     } finally {
       this.kycInflight.delete(phone);
     }
+  }
+
+  /** A KYC bubble saved before Meta answered is not a delivery. Opening the chat tries that send again. */
+  private async resumeAbandonedKyc(phone: string, profileName: string, messages: ChatMessage[]): Promise<void> {
+    const stuck = messages.find((item) => this.kycSendAbandoned(item));
+    if (!stuck || this.kycResume.has(phone) || this.kycInflight.has(phone)) return;
+    this.kycResume.add(phone);
+    try {
+      await this.waitPersist(phone, async () => {
+        await this.patchMessage(
+          phone,
+          stuck.id,
+          (message) => ({ ...message, sending: true, sendingAt: new Date().toISOString() }),
+          (message) => this.kycSendAbandoned(message),
+        );
+      });
+      const name = nameFromShortTemplate(stuck.text) || templatePersonName('', profileName);
+      if (!name) return;
+      await this.dispatchKycTemplate(phone, name, '', '', null, stuck.id);
+    } finally {
+      this.kycResume.delete(phone);
+    }
+  }
+
+  private kycSendAbandoned(message: ChatMessage): boolean {
+    if (message.role !== 'assistant' || message.kind !== 'kyc') return false;
+    if (!message.sending || message.sent || message.waMessageId || message.sendError) return false;
+    const at = Date.parse(message.sendingAt || message.at || '');
+    return Number.isFinite(at) && Date.now() - at > 60_000;
   }
 
   private async sendWhatsapp(

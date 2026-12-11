@@ -134,7 +134,7 @@ function stripTrailingJi(name: string): string {
   return name.replace(/(\s+ji)+\s*$/i, '').trim();
 }
 
-function nameFromShortTemplate(stored: string): string {
+export function nameFromShortTemplate(stored: string): string {
   const namaste = stored.match(/^Namaste\s+(.+?)\s+ji[,.]?$/i);
   if (namaste?.[1]) return stripTrailingJi(namaste[1]);
   const dearOnly = stored.match(/^Dear\s+(.+?)\.?$/i);
