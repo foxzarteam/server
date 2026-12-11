@@ -256,6 +256,12 @@ const pub = sanitizePublicLead({
 assert.strictEqual('ip' in pub, false);
 assert.strictEqual('ip_location' in pub, false);
 assert.strictEqual('notes' in pub, false);
+const balanceTransfer = sanitizePublicLead({
+  id: '2',
+  category: 'balance_transfer_topup',
+  notes: 'Lead quality: Qualified Lead',
+});
+assert.strictEqual(balanceTransfer.notes, 'Lead quality: Qualified Lead');
 assert.strictEqual('pan' in pub, false);
 
 assert.strictEqual(slugToLeadCategory('personal-loan'), 'personal_loan');

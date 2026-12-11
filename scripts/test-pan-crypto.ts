@@ -57,6 +57,14 @@ const pub = sanitizePublicLead({
 });
 assert.strictEqual('pan' in pub, false);
 assert.strictEqual('notes' in pub, false);
+const balanceTransfer = sanitizePublicLead({
+  id: '2',
+  category: 'balance_transfer_topup',
+  notes: 'Existing loan type: Home Loan',
+  pan: sample,
+});
+assert.strictEqual(balanceTransfer.notes, 'Existing loan type: Home Loan');
+assert.strictEqual('pan' in balanceTransfer, false);
 assert.strictEqual('pan_encrypted' in pub, false);
 assert.strictEqual(pub.full_name, 'Test');
 

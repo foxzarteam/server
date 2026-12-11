@@ -74,6 +74,7 @@ import {
   storedCreditCardKind,
 } from './credit-card-profile';
 import { isVehicleLoanCategory } from './loan-rules';
+import { prepareBalanceTransferLead } from './balance-transfer-apply';
 import { LEAD_DRAFT_PAN } from './lead-draft';
 import {
   blockingApplicationMessage,
@@ -848,7 +849,8 @@ export class LeadsService {
     const mobile = dto.mobileNumber.trim();
     const categoryEarly = normalizeStoredCategory(dto.category);
     const fdCardLite = categoryEarly === 'credit_card' && storedCreditCardKind(dto.creditCardKind) === 'fd';
-    const panUpper = fdCardLite
+    const balanceTransfer = categoryEarly === 'balance_transfer_topup';
+    const panUpper = fdCardLite || balanceTransfer
       ? fdCreditPlaceholderPan(mobile)
       : normalizePan(dto.pan);
     if (!isValidPanFormat(panUpper)) {
@@ -856,7 +858,11 @@ export class LeadsService {
     }
 
     const pin = String(dto.pincode ?? '').replace(/\D/g, '');
-    if (!fdCardLite && !/^[1-9][0-9]{5}$/.test(pin)) {
+    if (balanceTransfer) {
+      const prepared = prepareBalanceTransferLead(dto.notes, pin);
+      if (!prepared.ok) return { ok: false, message: prepared.message };
+      dto.notes = prepared.notes;
+    } else if (!fdCardLite && !/^[1-9][0-9]{5}$/.test(pin)) {
       return { ok: false, message: 'Enter a valid 6-digit Indian pincode.' };
     }
     if (dto.consentAccepted !== true) {
@@ -934,6 +940,7 @@ export class LeadsService {
       is_active: true,
       otp_verified: true,
       consent_accepted: true,
+      ...(dto.notes?.trim() ? { notes: dto.notes.trim() } : {}),
     };
 
     // Public apply: never trust client-supplied userId (referral via code only).
@@ -1023,6 +1030,7 @@ export class LeadsService {
           agentId: !byMobile.agent_id && agentId ? agentId : undefined,
           consentAccepted: true,
           otpVerified: true,
+          ...(dto.notes?.trim() ? { notes: dto.notes.trim() } : {}),
         });
         if (!updated) {
           return {

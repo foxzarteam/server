@@ -176,5 +176,10 @@ export function sanitizePublicLead(row: Record<string, unknown>): Record<string,
     ip_location: _ipLoc,
     ...rest
   } = safe;
+  const category = String(row.category ?? "").trim().toLowerCase();
+  const notes = String(_notes ?? "").trim();
+  if (category === "balance_transfer_topup" && notes) {
+    return { ...rest, notes };
+  }
   return rest;
 }

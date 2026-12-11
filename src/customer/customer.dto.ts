@@ -73,6 +73,7 @@ export type CustomerApplication = {
   created_at: string | null;
   updated_at: string | null;
   otp_verified: boolean;
+  notes: string | null;
 };
 
 export function asString(value: unknown): string {
@@ -125,5 +126,9 @@ export function sanitizeApplication(row: Record<string, unknown>): CustomerAppli
     created_at: asString(row.created_at) || null,
     updated_at: asString(row.updated_at) || null,
     otp_verified: asBool(row.otp_verified),
+    notes:
+      asString(row.category).toLowerCase() === "balance_transfer_topup"
+        ? asString(row.notes) || null
+        : null,
   };
 }

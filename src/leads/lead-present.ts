@@ -55,6 +55,7 @@ export function categoryLabel(category: unknown): string {
   if (c === 'insurance') return 'Insurance';
   if (c === 'credit_card') return 'Credit Card';
   if (c === 'vehicle_loan' || c === 'car_loan') return 'Vehicle Loan';
+  if (c === 'balance_transfer_topup') return 'Balance Transfer & Top-Up';
   return c.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 

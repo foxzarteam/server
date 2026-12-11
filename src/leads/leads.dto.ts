@@ -30,6 +30,10 @@ function isCreditCardFd(o: { category?: string; creditCardKind?: string }): bool
   return o.category === 'credit_card' && String(o.creditCardKind ?? '').trim().toLowerCase() === 'fd';
 }
 
+function isBalanceTransferTopup(o: { category?: string }): boolean {
+  return String(o.category ?? '').trim().toLowerCase() === 'balance_transfer_topup';
+}
+
 function isCreditCardNormal(o: { category?: string; creditCardKind?: string }): boolean {
   return o.category === 'credit_card' && String(o.creditCardKind ?? '').trim().toLowerCase() === 'normal';
 }
@@ -107,7 +111,7 @@ export class CreateLeadDto {
   @IsString()
   userId?: string;
 
-  @ValidateIf((o) => !isCreditCardFd(o))
+  @ValidateIf((o) => !isCreditCardFd(o) && !isBalanceTransferTopup(o))
   @IsString()
   @Length(10, 10, { message: 'PAN must be 10 characters' })
   @Matches(PAN_FORMAT_REGEX, { message: 'Invalid PAN format (e.g. ABCDE1234F)' })
@@ -265,6 +269,12 @@ export class CreateLeadDto {
     message: 'Please agree to the T&C and Privacy Policy to continue.',
   })
   consentAccepted?: boolean;
+
+  /** Balance-transfer answers. Not shown on the public lead payload. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  notes?: string;
 }
 
 export class UpdateLeadDto {
