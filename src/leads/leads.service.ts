@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_CLIENT } from '../config/supabase';
 import {
+  TABLE_LEAD_DETAILS,
   TABLE_LEAD_MOBILE_PAN_SLOTS,
   TABLE_LEADS,
   TABLE_PAN_ACCESS_AUDIT,
@@ -59,6 +60,7 @@ import {
   leadRuleField,
 } from './mobile-pan-limit';
 import {
+  kycEmploymentBucket,
   leadFullNameError,
   loanNotEligibleMessage,
   loanProfileError,
@@ -75,6 +77,12 @@ import {
 } from './credit-card-profile';
 import { isVehicleLoanCategory } from './loan-rules';
 import { prepareBalanceTransferLead } from './balance-transfer-apply';
+import {
+  isLeadFormColumn,
+  overlayLeadForm,
+  pickLeadFormFields,
+  stripLeadFormFields,
+} from './lead-form-store';
 import { LEAD_DRAFT_PAN } from './lead-draft';
 import {
   blockingApplicationMessage,
@@ -118,6 +126,84 @@ export class LeadsService {
     return toSafeLeadRow(row);
   }
 
+  private async overlayFormRows(rows: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
+    const ids = [...new Set(rows.map((row) => String(row.id ?? '').trim()).filter(Boolean))];
+    if (!ids.length) return rows;
+    const byId = new Map<string, unknown>();
+    // Keep each lookup short. One .in() of every lead id overflows the request URL.
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      const { data, error } = await this.supabase
+        .from(TABLE_LEAD_DETAILS)
+        .select('lead_id, form_data')
+        .in('lead_id', chunk);
+      if (error || !data) {
+        if (error) console.error('LeadsService.overlayFormRows', error.message);
+        continue;
+      }
+      for (const row of data) {
+        byId.set(
+          String((row as { lead_id?: string }).lead_id ?? ''),
+          (row as { form_data?: unknown }).form_data,
+        );
+      }
+    }
+    return rows.map((row) => overlayLeadForm(row, byId.get(String(row.id ?? '').trim())));
+  }
+
+  private async overlayForm(row: Record<string, unknown> | null): Promise<Record<string, unknown> | null> {
+    if (!row) return null;
+    const [one] = await this.overlayFormRows([row]);
+    return one ?? row;
+  }
+
+  private storedInsMatches(category: string, raw: unknown, keys: string[]): boolean {
+    const stored = normalizeStoredInsType(category, String(raw ?? ''));
+    return stored != null && keys.includes(stored);
+  }
+
+  private async pickCategoryRow(
+    rows: Record<string, unknown>[],
+    category: string,
+    insType: string | null,
+  ): Promise<Record<string, unknown> | null> {
+    const overlaid = await this.overlayFormRows(rows);
+    if (category !== 'insurance' || !insType) return overlaid[0] ?? null;
+    const keys = insTypeLookupKeys(insType);
+    return overlaid.find((row) => this.storedInsMatches(category, row.ins_type, keys)) ?? null;
+  }
+
+  /** Merge this write's form fields into lead_details without dropping keys that were not sent. */
+  private async saveFormData(leadId: string, snapshot: Record<string, unknown>): Promise<boolean> {
+    if (!Object.keys(snapshot).length) return true;
+    const { data, error: readError } = await this.supabase
+      .from(TABLE_LEAD_DETAILS)
+      .select('form_data')
+      .eq('lead_id', leadId)
+      .maybeSingle();
+    if (readError) {
+      console.error('LeadsService.saveFormData read', readError.message);
+      return false;
+    }
+    const prev =
+      data?.form_data && typeof data.form_data === 'object' && !Array.isArray(data.form_data)
+        ? (data.form_data as Record<string, unknown>)
+        : {};
+    const { error } = await this.supabase.from(TABLE_LEAD_DETAILS).upsert(
+      {
+        lead_id: leadId,
+        form_data: { ...prev, ...snapshot },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'lead_id' },
+    );
+    if (error) {
+      console.error('LeadsService.saveFormData', error.message);
+      return false;
+    }
+    return true;
+  }
+
   /** Recalc partner wallet from approved leads. */
   private async reconcileAgentWallet(agentId: unknown): Promise<void> {
     const uid = String(agentId ?? '').trim();
@@ -146,8 +232,8 @@ export class LeadsService {
     return String(actor?.role ?? '').trim().toLowerCase() === 'admin';
   }
 
-  private safeLeads(rows: Record<string, unknown>[]): Record<string, unknown>[] {
-    return rows.map((r) => toSafeLeadRow(r));
+  private async safeLeads(rows: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
+    return this.overlayFormRows(rows.map((r) => toSafeLeadRow(r)));
   }
 
   /** IP only on the critical path — geo is filled async after write. */
@@ -185,14 +271,20 @@ export class LeadsService {
     const phone = String(lead.mobile_number ?? lead.mobileNumber ?? fallbackPhone ?? '');
     const name = String(lead.full_name ?? lead.fullName ?? fallbackName ?? '');
     const insType = lead.ins_type != null ? String(lead.ins_type) : null;
-    if (isStoredLoanCategory(category)) {
+    const againstCar = category === 'loan_against_car';
+    if (isStoredLoanCategory(category) || againstCar) {
       this.whatsapp.notifyApplicationKycStart({
         leadId: String(lead.id ?? ''),
         phone,
         name,
         category,
         insType,
-        vehicleCategory: String(lead.vehicle_category ?? lead.vehicleCategory ?? ''),
+        vehicleCategory: againstCar
+          ? 'used_car'
+          : String(lead.vehicle_category ?? lead.vehicleCategory ?? ''),
+        employment: kycEmploymentBucket(
+          String(lead.employment_type ?? lead.employmentType ?? ''),
+        ),
       });
       return;
     }
@@ -249,13 +341,23 @@ export class LeadsService {
     payload: Record<string, unknown>,
     logLabel: string,
   ): Promise<{ data: Record<string, unknown> | null; errorMessage?: string }> {
+    const formSnapshot = pickLeadFormFields(payload);
     let body = { ...payload };
-    for (let attempt = 0; attempt < 6; attempt++) {
+    for (let attempt = 0; attempt < 20; attempt++) {
       const { data, error } = await this.leads.insert(body).select().single();
       if (!error) {
-        return { data: (data as Record<string, unknown>) ?? null };
+        const row = (data as Record<string, unknown>) ?? null;
+        const leadId = String(row?.id ?? '').trim();
+        if (leadId && !(await this.saveFormData(leadId, formSnapshot))) {
+          return { data: null, errorMessage: 'Could not save lead details' };
+        }
+        return { data: row ? overlayLeadForm(row, formSnapshot) : null };
       }
       const col = this.missingColumnFromError(error.message);
+      if (isLeadFormColumn(col)) {
+        body = stripLeadFormFields(body);
+        continue;
+      }
       if (this.keepMissingColumn(col)) {
         console.error(`${logLabel}: leads.${col} column is missing`);
         return { data: null, errorMessage: error.message };
@@ -278,8 +380,9 @@ export class LeadsService {
     payload: Record<string, unknown>,
     logLabel: string,
   ): Promise<{ data: Record<string, unknown> | null; errorMessage?: string }> {
+    const formSnapshot = pickLeadFormFields(payload);
     let body = { ...payload };
-    for (let attempt = 0; attempt < 6; attempt++) {
+    for (let attempt = 0; attempt < 20; attempt++) {
       const { data, error } = await this.leads
         .update(body)
         .eq('id', id)
@@ -287,9 +390,17 @@ export class LeadsService {
         .select()
         .single();
       if (!error) {
-        return { data: (data as Record<string, unknown>) ?? null };
+        if (!(await this.saveFormData(id, formSnapshot))) {
+          return { data: null, errorMessage: 'Could not save lead details' };
+        }
+        const row = (data as Record<string, unknown>) ?? null;
+        return { data: row ? await this.overlayForm(overlayLeadForm(row, formSnapshot)) : null };
       }
       const col = this.missingColumnFromError(error.message);
+      if (isLeadFormColumn(col)) {
+        body = stripLeadFormFields(body);
+        continue;
+      }
       if (this.keepMissingColumn(col)) {
         console.error(`${logLabel}: leads.${col} column is missing`);
         return { data: null, errorMessage: error.message };
@@ -307,18 +418,9 @@ export class LeadsService {
     return { data: null, errorMessage: 'Update failed after schema retries' };
   }
 
+  /** Consent must stay on leads. Form answers are stripped into lead_details instead. */
   private keepMissingColumn(col: string | null): boolean {
-    return (
-      col === 'consent_accepted' ||
-      col === 'cibil_band' ||
-      col === 'has_existing_emi' ||
-      col === 'total_monthly_emi' ||
-      col === 'car_details' ||
-      col === 'vehicle_rc' ||
-      col === 'existing_car_loan' ||
-      col === 'credit_card_kind' ||
-      col === 'fd_amount'
-    );
+    return col === 'consent_accepted';
   }
 
   private loanProfileColumns(dto: {
@@ -465,14 +567,11 @@ export class LeadsService {
     const ins = normalizeStoredInsType(cat, insType);
     const ignore = String(ignoreLeadId ?? '').trim();
 
-    let q = this.leads
+    const q = this.leads
       .select()
       .eq('mobile_number', mobile)
       .in('category', categoryLookupKeys(cat))
       .eq('is_active', true);
-    if (cat === 'insurance' && ins) {
-      q = q.in('ins_type', insTypeLookupKeys(ins));
-    }
     const { data, error } = await q.order('created_at', { ascending: false }).limit(20);
     if (error) {
       if (process.env.NODE_ENV !== 'production') {
@@ -481,8 +580,11 @@ export class LeadsService {
       return null;
     }
 
-    for (const row of (data as Record<string, unknown>[]) || []) {
+    const rows = await this.overlayFormRows((data as Record<string, unknown>[]) || []);
+    const insKeys = cat === 'insurance' && ins ? insTypeLookupKeys(ins) : null;
+    for (const row of rows) {
       if (ignore && String(row.id ?? '').trim() === ignore) continue;
+      if (insKeys && !this.storedInsMatches(cat, row.ins_type, insKeys)) continue;
       if (isDraftLead(row)) continue;
       if (isApprovedLeadStatus(row.status)) return null;
       return row;
@@ -668,7 +770,7 @@ export class LeadsService {
       return null;
     }
 
-    return (data as Record<string, unknown>) ?? null;
+    return this.overlayForm((data as Record<string, unknown>) ?? null);
   }
 
   async getById(id: string): Promise<Record<string, unknown> | null> {
@@ -683,7 +785,7 @@ export class LeadsService {
       }
       return null;
     }
-    return (data as Record<string, unknown>) ?? null;
+    return this.overlayForm((data as Record<string, unknown>) ?? null);
   }
 
   /** All active leads for a mobile (newest first). Used by customer track status. */
@@ -707,10 +809,10 @@ export class LeadsService {
 
     const leads = (data as Record<string, unknown>[]) || [];
     if (opts.includeOtpVerified === false) {
-      return this.safeLeads(leads);
+      return await this.safeLeads(leads);
     }
     const withOtp = await this.withOtpVerified(leads);
-    return this.safeLeads(withOtp);
+    return await this.safeLeads(withOtp);
   }
 
   async getByPan(pan: string): Promise<Record<string, unknown> | null> {
@@ -727,7 +829,7 @@ export class LeadsService {
       .maybeSingle();
 
     if (!byHash.error && byHash.data) {
-      return byHash.data as Record<string, unknown>;
+      return this.overlayForm(byHash.data as Record<string, unknown>);
     }
 
     // Legacy plaintext rows (pre-migration): lookup then stop returning plaintext via callers.
@@ -746,7 +848,7 @@ export class LeadsService {
       return null;
     }
 
-    return (data as Record<string, unknown>) ?? null;
+    return this.overlayForm((data as Record<string, unknown>) ?? null);
   }
 
   /** Active lead for this mobile + product (+ insurance subtype when set). */
@@ -758,18 +860,14 @@ export class LeadsService {
     const mobile = mobileNumber.trim();
     const cat = normalizeStoredCategory(category);
     const ins = normalizeStoredInsType(cat, insType);
-    let q = this.leads
+    const q = this.leads
       .select()
       .eq('mobile_number', mobile)
       .in('category', categoryLookupKeys(cat))
       .eq('is_active', true);
-    if (cat === 'insurance' && ins) {
-      q = q.in('ins_type', insTypeLookupKeys(ins));
-    }
     const { data, error } = await q
       .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(20);
 
     if (error) {
       if (process.env.NODE_ENV !== 'production') {
@@ -778,7 +876,7 @@ export class LeadsService {
       return null;
     }
 
-    return (data as Record<string, unknown>) ?? null;
+    return this.pickCategoryRow((data as Record<string, unknown>[]) || [], cat, ins);
   }
 
   /** Active lead for this PAN + product (+ insurance subtype when set). */
@@ -793,35 +891,27 @@ export class LeadsService {
     const ins = normalizeStoredInsType(cat, insType);
     const digest = hashPan(panUpper);
 
-    let byHash = this.leads
+    const byHash = this.leads
       .select()
       .eq('pan_hash', digest)
       .in('category', categoryLookupKeys(cat))
       .eq('is_active', true);
-    if (cat === 'insurance' && ins) {
-      byHash = byHash.in('ins_type', insTypeLookupKeys(ins));
-    }
     const hashed = await byHash
       .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(20);
 
-    if (!hashed.error && hashed.data) {
-      return hashed.data as Record<string, unknown>;
+    if (!hashed.error && hashed.data?.length) {
+      return this.pickCategoryRow(hashed.data as Record<string, unknown>[], cat, ins);
     }
 
-    let byPan = this.leads
+    const byPan = this.leads
       .select()
       .eq('pan', panUpper)
       .in('category', categoryLookupKeys(cat))
       .eq('is_active', true);
-    if (cat === 'insurance' && ins) {
-      byPan = byPan.in('ins_type', insTypeLookupKeys(ins));
-    }
     const { data, error } = await byPan
       .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(20);
 
     if (error) {
       if (process.env.NODE_ENV !== 'production') {
@@ -830,7 +920,7 @@ export class LeadsService {
       return null;
     }
 
-    return (data as Record<string, unknown>) ?? null;
+    return this.pickCategoryRow((data as Record<string, unknown>[]) || [], cat, ins);
   }
 
   /**
@@ -858,10 +948,24 @@ export class LeadsService {
     }
 
     const pin = String(dto.pincode ?? '').replace(/\D/g, '');
+    let balanceTransferForm: Record<string, string> | null = null;
     if (balanceTransfer) {
-      const prepared = prepareBalanceTransferLead(dto.notes, pin);
+      const prepared = prepareBalanceTransferLead(
+        {
+          loanType: dto.loanType,
+          bank: dto.bank,
+          balance: dto.balance,
+          rate: dto.rate,
+          topup: dto.topup,
+          emiDuration: dto.emiDuration,
+          emiTrack: dto.emiTrack,
+          employment: dto.employment,
+          income: dto.income,
+        },
+        pin,
+      );
       if (!prepared.ok) return { ok: false, message: prepared.message };
-      dto.notes = prepared.notes;
+      balanceTransferForm = prepared.form;
     } else if (!fdCardLite && !/^[1-9][0-9]{5}$/.test(pin)) {
       return { ok: false, message: 'Enter a valid 6-digit Indian pincode.' };
     }
@@ -940,7 +1044,7 @@ export class LeadsService {
       is_active: true,
       otp_verified: true,
       consent_accepted: true,
-      ...(dto.notes?.trim() ? { notes: dto.notes.trim() } : {}),
+      ...(balanceTransferForm ?? {}),
     };
 
     // Public apply: never trust client-supplied userId (referral via code only).
@@ -1030,7 +1134,7 @@ export class LeadsService {
           agentId: !byMobile.agent_id && agentId ? agentId : undefined,
           consentAccepted: true,
           otpVerified: true,
-          ...(dto.notes?.trim() ? { notes: dto.notes.trim() } : {}),
+          ...(balanceTransferForm ?? {}),
         });
         if (!updated) {
           return {
@@ -1416,7 +1520,7 @@ export class LeadsService {
   async getAll(): Promise<Record<string, unknown>[]> {
     const leads = await this.fetchActiveLeadsPaged();
     const withOtp = await this.withOtpVerified(leads);
-    const safe = this.safeLeads(withOtp);
+    const safe = await this.safeLeads(withOtp);
     const withGeo = await this.enrichMissingIpLocations(safe);
     return this.enrichWithPartnerSource(withGeo);
   }
@@ -1439,6 +1543,7 @@ export class LeadsService {
     const withOtp = await this.withOtpVerified(leads);
     const withGeo = await this.enrichMissingIpLocations(withOtp);
     const withPartner = await this.enrichWithPartnerSource(withGeo);
+    const withForm = await this.overlayFormRows(withPartner);
 
     const audits: Array<{
       leadId: string;
@@ -1447,7 +1552,7 @@ export class LeadsService {
     }> = [];
     const rows: Record<string, unknown>[] = [];
 
-    for (const row of withPartner) {
+    for (const row of withForm) {
       const revealed = this.plainPanForExport(row);
       const leadId = String(row.id ?? '').trim();
       if (revealed.audit) {
@@ -1563,7 +1668,7 @@ export class LeadsService {
     if (!id) return [];
     const leads = await this.fetchActiveLeadsPaged({ agentId: id });
     const withOtp = await this.withOtpVerified(leads);
-    return this.safeLeads(withOtp);
+    return await this.safeLeads(withOtp);
   }
 
   /**
@@ -1637,6 +1742,16 @@ export class LeadsService {
     if (dto.category != null) payload.category = dto.category;
     if (dto.status != null) payload.status = dto.status;
     if (dto.notes !== undefined) payload.notes = dto.notes?.trim() || null;
+    if (dto.loanType !== undefined) payload.loanType = dto.loanType;
+    if (dto.bank !== undefined) payload.bank = dto.bank;
+    if (dto.balance !== undefined) payload.balance = dto.balance;
+    if (dto.rate !== undefined) payload.rate = dto.rate;
+    if (dto.topup !== undefined) payload.topup = dto.topup;
+    if (dto.emiDuration !== undefined) payload.emiDuration = dto.emiDuration;
+    if (dto.emiTrack !== undefined) payload.emiTrack = dto.emiTrack;
+    if (dto.employment !== undefined) payload.employment = dto.employment;
+    if (dto.income !== undefined) payload.income = dto.income;
+    if (dto.leadQuality !== undefined) payload.leadQuality = dto.leadQuality;
     if (dto.loanAmt !== undefined) payload.loan_amt = dto.loanAmt ?? null;
     if (dto.insType !== undefined) payload.ins_type = dto.insType ?? null;
     if (dto.netMonthlyIncome !== undefined) {

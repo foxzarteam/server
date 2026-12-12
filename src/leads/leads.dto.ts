@@ -270,11 +270,51 @@ export class CreateLeadDto {
   })
   consentAccepted?: boolean;
 
-  /** Balance-transfer answers. Not shown on the public lead payload. */
+  /** Balance-transfer answers. Stored in lead_details.form_data under these names. */
   @IsOptional()
   @IsString()
-  @MaxLength(2000)
-  notes?: string;
+  @MaxLength(80)
+  loanType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  bank?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  balance?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  rate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  topup?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  emiDuration?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  emiTrack?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  employment?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  income?: string;
 }
 
 export class UpdateLeadDto {
@@ -343,6 +383,56 @@ export class UpdateLeadDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  loanType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  bank?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  balance?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  rate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  topup?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  emiDuration?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  emiTrack?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  employment?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  income?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  leadQuality?: string;
 
   @IsOptional()
   @IsString()

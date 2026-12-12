@@ -2,6 +2,8 @@ export const TABLE_OTP_SESSIONS = 'otp_sessions';
 export const TABLE_USERS = 'users';
 export const TABLE_PARTNER_KYC = 'partner_kyc';
 export const TABLE_LEADS = 'leads';
+/** Form answers copied off leads. One row per lead id. */
+export const TABLE_LEAD_DETAILS = 'lead_details';
 /** Loan/insurance page catalog (slugs, limits). Not `product` (All Products cards). */
 export const TABLE_CATEGORY = 'category';
 /** All Products catalog cards. Not `category` (loan/insurance pages) and not partner KYC. */

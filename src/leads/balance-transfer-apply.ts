@@ -32,26 +32,42 @@ function includesValue<T extends string>(list: readonly T[], value: string): val
   return (list as readonly string[]).includes(value);
 }
 
-function noteValue(notes: string, label: string): string {
-  const prefix = `${label}: `;
-  const line = notes.split("\n").find((row) => row.startsWith(prefix));
-  return line ? line.slice(prefix.length).trim() : "";
-}
+export type BalanceTransferInput = {
+  loanType?: string;
+  bank?: string;
+  balance?: string;
+  rate?: string;
+  topup?: string;
+  emiDuration?: string;
+  emiTrack?: string;
+  employment?: string;
+  income?: string;
+};
+
+export type BalanceTransferForm = {
+  loanType: string;
+  bank: string;
+  balance: string;
+  rate: string;
+  topup: string;
+  emiDuration: string;
+  emiTrack: string;
+  employment: string;
+  income: string;
+  leadQuality: "Qualified Lead" | "Manual Review";
+};
 
 export function prepareBalanceTransferLead(
-  notes: string | undefined,
+  input: BalanceTransferInput,
   pincode: string,
-): { ok: true; notes: string } | { ok: false; message: string } {
+): { ok: true; form: BalanceTransferForm } | { ok: false; message: string } {
   const pin = String(pincode ?? "").replace(/\D/g, "");
   if (!/^\d{6}$/.test(pin)) return { ok: false, message: "Enter a 6-digit pincode." };
 
-  const raw = String(notes ?? "").trim();
-  if (!raw) return { ok: false, message: "Balance transfer details are incomplete." };
-
-  const loanType = noteValue(raw, "Existing loan type");
+  const loanType = String(input.loanType ?? "").trim();
   if (!includesValue(LOAN_TYPES, loanType)) return { ok: false, message: "Select your existing loan type." };
 
-  const bank = noteValue(raw, "Current bank / NBFC");
+  const bank = String(input.bank ?? "").trim();
   if (bank.length < 2 || bank.length > 80 || bank === "Other Bank / NBFC") {
     return { ok: false, message: "Select your current bank or NBFC." };
   }
@@ -59,23 +75,23 @@ export function prepareBalanceTransferLead(
     return { ok: false, message: "Enter the bank or NBFC name." };
   }
 
-  const balance = noteValue(raw, "Outstanding loan amount");
+  const balance = String(input.balance ?? "").trim();
   if (balance === "Below ₹15 Lakh") return { ok: false, message: "Minimum remaining loan balance is ₹15 lakh." };
   if (!includesValue(ACCEPTED_BALANCES, balance)) return { ok: false, message: "Select the outstanding loan amount." };
 
-  const rate = noteValue(raw, "Current interest rate");
+  const rate = String(input.rate ?? "").trim();
   if (!includesValue(RATES, rate)) return { ok: false, message: "Select the current interest rate." };
 
-  const topup = noteValue(raw, "Top-up requirement");
+  const topup = String(input.topup ?? "").trim();
   if (!includesValue(TOPUPS, topup)) return { ok: false, message: "Select your top-up requirement." };
 
-  const emiDuration = noteValue(raw, "EMI duration");
+  const emiDuration = String(input.emiDuration ?? "").trim();
   if (emiDuration === "Less than 12 Months") {
     return { ok: false, message: "At least 12 months of EMIs must already be paid." };
   }
   if (!includesValue(ACCEPTED_EMI, emiDuration)) return { ok: false, message: "Select how long you have been paying the EMI." };
 
-  const emiTrack = noteValue(raw, "EMI payment track");
+  const emiTrack = String(input.emiTrack ?? "").trim();
   if (emiTrack === "2 or More Late Payments / Bounces") {
     return { ok: false, message: "2 or more late payments or bounces do not meet the minimum eligibility." };
   }
@@ -83,31 +99,26 @@ export function prepareBalanceTransferLead(
     return { ok: false, message: "Select your EMI payment track." };
   }
 
-  const employment = noteValue(raw, "Employment type");
+  const employment = String(input.employment ?? "").trim();
   if (!includesValue(EMPLOYMENT, employment)) return { ok: false, message: "Select your employment type." };
 
-  const income = noteValue(raw, "Monthly income");
+  const income = String(input.income ?? "").trim();
   if (income === "Below ₹35,000") return { ok: false, message: "Minimum monthly income is ₹35,000." };
   if (!includesValue(ACCEPTED_INCOME, income)) return { ok: false, message: "Select your monthly income." };
 
-  const notedPin = noteValue(raw, "Property pincode");
-  if (notedPin !== pin) return { ok: false, message: "Enter a 6-digit pincode." };
-
-  const quality = emiTrack === ZERO_BOUNCE ? "Qualified Lead" : "Manual Review";
-  const savings = noteValue(raw, "Indicative savings").slice(0, 300);
-  const lines = [
-    `Existing loan type: ${loanType}`,
-    `Current bank / NBFC: ${bank}`,
-    `Outstanding loan amount: ${balance}`,
-    `Current interest rate: ${rate}`,
-    `Top-up requirement: ${topup}`,
-    `EMI duration: ${emiDuration}`,
-    `EMI payment track: ${emiTrack}`,
-    `Employment type: ${employment}`,
-    `Monthly income: ${income}`,
-    `Property pincode: ${pin}`,
-    `Lead quality: ${quality}`,
-    ...(savings ? [`Indicative savings: ${savings}`] : []),
-  ];
-  return { ok: true, notes: lines.join("\n") };
+  return {
+    ok: true,
+    form: {
+      loanType,
+      bank,
+      balance,
+      rate,
+      topup,
+      emiDuration,
+      emiTrack,
+      employment,
+      income,
+      leadQuality: emiTrack === ZERO_BOUNCE ? "Qualified Lead" : "Manual Review",
+    },
+  };
 }

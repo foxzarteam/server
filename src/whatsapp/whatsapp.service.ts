@@ -2,7 +2,7 @@ import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { existsSync, readFileSync } from 'fs';
 import { basename, join } from 'path';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { TABLE_LEADS, TABLE_WP_ENQUIRIES } from '../common/constants';
+import { TABLE_LEAD_DETAILS, TABLE_LEADS, TABLE_WP_ENQUIRIES } from '../common/constants';
 import { LEAD_DRAFT_FULL_NAME } from '../leads/lead-draft';
 import { isDraftLead } from '../leads/lead-present';
 import { kycEmploymentBucket } from '../leads/personal-loan-employment';
@@ -181,28 +181,30 @@ export class WhatsappService implements OnModuleInit {
     category?: string;
     insType?: string | null;
     vehicleCategory?: string | null;
+    employment?: 'salaried' | 'self_employed' | null;
   }): void {
     const category = normalizeStoredCategory(String(input.category ?? ''));
-    /** KYC start WhatsApp is loan-only — never for insurance or credit card. */
-    if (!isStoredLoanCategory(category)) return;
-    /** Vehicle loan form → vehicle_purchase_kyc. Used-car page still uses car_loan_150. */
-    if (isVehicleLoanCategory(category)) {
-      const usedCar = String(input.vehicleCategory ?? '').trim().toLowerCase() === 'used_car';
-      void this.dispatchVehicleKycTemplate(
-        canonicalWhatsappPhone(input.phone),
-        String(input.name ?? ''),
-        usedCar ? 'car_loan_150' : 'vehicle_purchase_kyc',
-      ).catch((error) => {
-        console.error('WhatsappService.dispatchVehicleKycTemplate', error);
-      });
+    const againstCar = category === 'loan_against_car';
+    /** KYC start WhatsApp is loan-only — never for insurance, credit card, or balance transfer. */
+    if (!isStoredLoanCategory(category) && !againstCar) return;
+    const phone = canonicalWhatsappPhone(input.phone);
+    const name = String(input.name ?? '');
+    /** New vehicle → vehicle_purchase_kyc. Used car and loan against car → car_loan_150. */
+    if (isVehicleLoanCategory(category) || againstCar) {
+      const usedCar =
+        againstCar || String(input.vehicleCategory ?? '').trim().toLowerCase() === 'used_car';
+      void this.dispatchProductTemplate(phone, name, usedCar ? 'car_loan_150' : 'vehicle_purchase_kyc').catch(
+        (error) => {
+          console.error('WhatsappService.dispatchProductTemplate', error);
+        },
+      );
       return;
     }
-    void this.dispatchKycTemplate(
-      canonicalWhatsappPhone(input.phone),
-      String(input.name ?? ''),
-      category,
-      String(input.leadId ?? ''),
-      input.insType,
+    const selfEmployed = category === 'business_loan' || input.employment === 'self_employed';
+    void this.dispatchProductTemplate(
+      phone,
+      name,
+      selfEmployed ? 'self_employed_kyc' : 'personal_loan_kyc',
     ).catch((error) => {
       console.error('WhatsappService.notifyApplicationKycStart', error);
     });
@@ -1298,7 +1300,7 @@ export class WhatsappService implements OnModuleInit {
     };
     const data = await this.leadRowsForPhone(
       phone,
-      'full_name, pan, mobile_number, employment_type, category, updated_at',
+      'id, full_name, pan, mobile_number, category, updated_at',
     );
     if (!data) return empty;
     const record = data.find((row) => !isDraftLead(row));
@@ -1306,7 +1308,19 @@ export class WhatsappService implements OnModuleInit {
     const category = String(record.category ?? '').trim().toLowerCase() || null;
     const name = String(record.full_name ?? '').trim();
     if (category && isVehicleLoanCategory(category)) return { employment: null, category, name };
-    return { employment: kycEmploymentBucket(String(record.employment_type ?? '')), category, name };
+    const leadId = String(record.id ?? '').trim();
+    let employmentType = '';
+    if (leadId) {
+      const { data: detail, error } = await this.supabase
+        .from(TABLE_LEAD_DETAILS)
+        .select('form_data')
+        .eq('lead_id', leadId)
+        .maybeSingle();
+      if (error) console.error('WhatsappService.kycProfileForPhone', error.message);
+      const form = (detail as { form_data?: { employment_type?: unknown } } | null)?.form_data;
+      employmentType = String(form?.employment_type ?? '');
+    }
+    return { employment: kycEmploymentBucket(employmentType), category, name };
   }
 
   /** One Under Review note per phone, even if the admin flips that status again. */
@@ -1434,11 +1448,11 @@ export class WhatsappService implements OnModuleInit {
     }
   }
 
-  /** Vehicle form: Meta `vehicle_purchase_kyc` (2020701738620974) or used-car `car_loan_150`. */
-  private async dispatchVehicleKycTemplate(
+  /** Loan form, after the row is saved: personal, self-employed, new vehicle, or used car. */
+  private async dispatchProductTemplate(
     phone: string,
     name: string,
-    templateId: 'car_loan_150' | 'vehicle_purchase_kyc',
+    templateId: 'car_loan_150' | 'vehicle_purchase_kyc' | 'personal_loan_kyc' | 'self_employed_kyc',
   ): Promise<void> {
     const who = kycBodyName(name);
     if (!who || who.toLowerCase() === LEAD_DRAFT_FULL_NAME.toLowerCase() || !/^[0-9]{8,15}$/.test(phone)) return;
@@ -1458,7 +1472,7 @@ export class WhatsappService implements OnModuleInit {
         'kyc',
       );
       if (result.ok) this.rememberKycPhone(phone);
-      else console.error('WhatsappService.dispatchVehicleKycTemplate', result.error);
+      else console.error('WhatsappService.dispatchProductTemplate', result.error);
     } finally {
       this.kycInflight.delete(flightKey);
     }

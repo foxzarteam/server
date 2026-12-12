@@ -74,6 +74,16 @@ export type CustomerApplication = {
   updated_at: string | null;
   otp_verified: boolean;
   notes: string | null;
+  loanType: string | null;
+  bank: string | null;
+  balance: string | null;
+  rate: string | null;
+  topup: string | null;
+  emiDuration: string | null;
+  emiTrack: string | null;
+  employment: string | null;
+  income: string | null;
+  leadQuality: string | null;
 };
 
 export function asString(value: unknown): string {
@@ -130,5 +140,15 @@ export function sanitizeApplication(row: Record<string, unknown>): CustomerAppli
       asString(row.category).toLowerCase() === "balance_transfer_topup"
         ? asString(row.notes) || null
         : null,
+    loanType: asString(row.loanType) || null,
+    bank: asString(row.bank) || null,
+    balance: asString(row.balance) || null,
+    rate: asString(row.rate) || null,
+    topup: asString(row.topup) || null,
+    emiDuration: asString(row.emiDuration) || null,
+    emiTrack: asString(row.emiTrack) || null,
+    employment: asString(row.employment) || null,
+    income: asString(row.income) || null,
+    leadQuality: asString(row.leadQuality) || null,
   };
 }

@@ -6,6 +6,7 @@ import {
   MSG_OTP_SESSION_FAILED,
   MSG_OTP_VERIFIED,
   MSG_OTP_VERIFY_FAILED,
+  TABLE_LEAD_DETAILS,
   TABLE_LEADS,
   TABLE_OTP_SESSIONS,
   getCurrentIsoTime,
@@ -145,7 +146,7 @@ export class OtpService {
 
     const { data, error: readErr } = await this.supabase
       .from(TABLE_LEADS)
-      .select('id, full_name, category, ins_type')
+      .select('id, full_name, category')
       .eq('mobile_number', mobile)
       .eq('is_active', true)
       .limit(20);
@@ -160,6 +161,23 @@ export class OtpService {
       return name.length > 0 && name.toLowerCase() !== 'unknown';
     }) as { id?: string; full_name?: string; category?: string; ins_type?: string | null }[];
     if (ready.length === 0) return;
+    const ids = ready.map((row) => String(row.id ?? '').trim()).filter(Boolean);
+    if (ids.length) {
+      const { data: details } = await this.supabase
+        .from(TABLE_LEAD_DETAILS)
+        .select('lead_id, form_data')
+        .in('lead_id', ids);
+      const insById = new Map(
+        (details ?? []).map((row) => {
+          const form = (row as { form_data?: { ins_type?: unknown } }).form_data;
+          return [String((row as { lead_id?: string }).lead_id ?? ''), form?.ins_type ?? null] as const;
+        }),
+      );
+      for (const row of ready) {
+        const ins = insById.get(String(row.id ?? ''));
+        if (ins != null) row.ins_type = String(ins);
+      }
+    }
     this.whatsapp.notifyAfterOtpVerified(mobile, ready);
   }
 
