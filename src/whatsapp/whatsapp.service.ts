@@ -200,14 +200,12 @@ export class WhatsappService implements OnModuleInit {
       );
       return;
     }
-    const selfEmployed = category === 'business_loan' || input.employment === 'self_employed';
-    void this.dispatchProductTemplate(
-      phone,
-      name,
-      selfEmployed ? 'self_employed_kyc' : 'personal_loan_kyc',
-    ).catch((error) => {
-      console.error('WhatsappService.notifyApplicationKycStart', error);
-    });
+    // Personal, home, and business: kyc_application for salaried and self-employed.
+    void this.dispatchKycTemplate(phone, name, category, String(input.leadId ?? ''), input.insType).catch(
+      (error) => {
+        console.error('WhatsappService.notifyApplicationKycStart', error);
+      },
+    );
   }
 
   /** Credit card / insurance form submit — confirmation template (not KYC). */
