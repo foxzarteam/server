@@ -2162,6 +2162,8 @@ export class LeadsService {
     const panHash = String(existing.pan_hash ?? '').trim();
 
     await this.deletePanAuditForLead(leadId);
+    const detailsDeleted = await this.deleteLeadDetails(leadId);
+    if (!detailsDeleted) return false;
 
     const { data, error } = await this.leads.delete().eq('id', leadId).select('id');
 
@@ -2185,6 +2187,15 @@ export class LeadsService {
         );
         throw new WalletSyncError(MSG_WALLET_SYNC_FAILED_STATUS_SAVED, true);
       }
+    }
+    return true;
+  }
+
+  private async deleteLeadDetails(leadId: string): Promise<boolean> {
+    const { error } = await this.supabase.from(TABLE_LEAD_DETAILS).delete().eq('lead_id', leadId);
+    if (error) {
+      console.error('LeadsService.deleteLeadDetails', error.message);
+      return false;
     }
     return true;
   }
