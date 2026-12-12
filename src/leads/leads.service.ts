@@ -106,6 +106,7 @@ export type LeadMutationActor = {
 @Injectable()
 export class LeadsService {
   private readonly logger = new Logger(LeadsService.name);
+  private geoFillRunning = false;
 
   constructor(
     @Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient,
@@ -126,20 +127,33 @@ export class LeadsService {
     return toSafeLeadRow(row);
   }
 
+  /** Run short .in() chunks together. One giant id list overflows the request URL. */
+  private async mapInChunks<T>(
+    items: T[],
+    size: number,
+    concurrency: number,
+    run: (chunk: T[]) => Promise<void>,
+  ): Promise<void> {
+    const chunks: T[][] = [];
+    for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+    const width = Math.max(1, concurrency);
+    for (let i = 0; i < chunks.length; i += width) {
+      await Promise.all(chunks.slice(i, i + width).map((chunk) => run(chunk)));
+    }
+  }
+
   private async overlayFormRows(rows: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
     const ids = [...new Set(rows.map((row) => String(row.id ?? '').trim()).filter(Boolean))];
     if (!ids.length) return rows;
     const byId = new Map<string, unknown>();
-    // Keep each lookup short. One .in() of every lead id overflows the request URL.
-    for (let i = 0; i < ids.length; i += 100) {
-      const chunk = ids.slice(i, i + 100);
+    await this.mapInChunks(ids, 100, 6, async (chunk) => {
       const { data, error } = await this.supabase
         .from(TABLE_LEAD_DETAILS)
         .select('lead_id, form_data')
         .in('lead_id', chunk);
       if (error || !data) {
         if (error) console.error('LeadsService.overlayFormRows', error.message);
-        continue;
+        return;
       }
       for (const row of data) {
         byId.set(
@@ -147,7 +161,7 @@ export class LeadsService {
           (row as { form_data?: unknown }).form_data,
         );
       }
-    }
+    });
     return rows.map((row) => overlayLeadForm(row, byId.get(String(row.id ?? '').trim())));
   }
 
@@ -487,24 +501,26 @@ export class LeadsService {
     const out = new Set<string>();
     if (!unique.length) return out;
 
-    const { data, error } = await this.supabase
-      .from(TABLE_PAN_ACCESS_AUDIT)
-      .select('lead_id')
-      .in('lead_id', unique)
-      .eq('action', 'create')
-      .eq('reason', 'admin_or_api_create');
+    await this.mapInChunks(unique, 100, 4, async (chunk) => {
+      const { data, error } = await this.supabase
+        .from(TABLE_PAN_ACCESS_AUDIT)
+        .select('lead_id')
+        .in('lead_id', chunk)
+        .eq('action', 'create')
+        .eq('reason', 'admin_or_api_create');
 
-    if (error) {
-      if (process.env.NODE_ENV !== 'production') {
-        console.error('LeadsService.portalCreatedLeadIds', error.message);
+      if (error) {
+        if (process.env.NODE_ENV !== 'production') {
+          console.error('LeadsService.portalCreatedLeadIds', error.message);
+        }
+        return;
       }
-      return out;
-    }
 
-    for (const row of data ?? []) {
-      const id = String((row as { lead_id?: string }).lead_id ?? '').trim();
-      if (id) out.add(id);
-    }
+      for (const row of data ?? []) {
+        const id = String((row as { lead_id?: string }).lead_id ?? '').trim();
+        if (id) out.add(id);
+      }
+    });
     return out;
   }
 
@@ -1493,36 +1509,113 @@ export class LeadsService {
    * Supabase/PostgREST returns at most ~1000 rows per request.
    * Page with .range() so admin list/export is not capped at 1000.
    */
+  private leadPage(from: number, pageSize: number, filter?: { agentId?: string }) {
+    let query = this.leads
+      .select()
+      .eq('is_active', true)
+      .order('created_at', { ascending: false })
+      .range(from, from + pageSize - 1);
+    if (filter?.agentId) query = query.eq('agent_id', filter.agentId);
+    return query;
+  }
+
   private async fetchActiveLeadsPaged(
     filter?: { agentId?: string },
   ): Promise<Record<string, unknown>[]> {
     const pageSize = 1000;
     const out: Record<string, unknown>[] = [];
-    for (let from = 0; from < 100_000; from += pageSize) {
-      let query = this.leads
-        .select()
-        .eq('is_active', true)
-        .order('created_at', { ascending: false })
-        .range(from, from + pageSize - 1);
-      if (filter?.agentId) query = query.eq('agent_id', filter.agentId);
-      const { data, error } = await query;
-      if (error) {
-        console.error('LeadsService.fetchActiveLeadsPaged', error.message);
-        break;
+    for (let from = 0; from < 100_000; from += pageSize * 2) {
+      const results = await Promise.all([
+        this.leadPage(from, pageSize, filter),
+        this.leadPage(from + pageSize, pageSize, filter),
+      ]);
+      let stop = false;
+      for (const { data, error } of results) {
+        if (error) {
+          console.error('LeadsService.fetchActiveLeadsPaged', error.message);
+          stop = true;
+          break;
+        }
+        const rows = (data as Record<string, unknown>[]) || [];
+        out.push(...rows);
+        if (rows.length < pageSize) {
+          stop = true;
+          break;
+        }
       }
-      const rows = (data as Record<string, unknown>[]) || [];
-      out.push(...rows);
-      if (rows.length < pageSize) break;
+      if (stop) break;
     }
     return out;
   }
 
+  /** Drop empty values so the leads page sends a smaller payload. */
+  private compactListRow(row: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(row)) {
+      if (value == null || value === '') continue;
+      out[key] = value;
+    }
+    return out;
+  }
+
+  /**
+   * Form data, OTP, and partner name load together.
+   * IP city lookup is not on this path — it used to hold the whole page.
+   */
+  private async presentLeadList(
+    leads: Record<string, unknown>[],
+    opts?: { partnerSource?: boolean },
+  ): Promise<Record<string, unknown>[]> {
+    if (!leads.length) return [];
+    const partnerSource = opts?.partnerSource !== false;
+    const [withOtp, withForm, withPartner] = await Promise.all([
+      this.withOtpVerified(leads),
+      this.overlayFormRows(leads),
+      partnerSource ? this.enrichWithPartnerSource(leads) : Promise.resolve(leads),
+    ]);
+    const otpById = new Map(withOtp.map((row) => [String(row.id ?? ''), row.otp_verified]));
+    const sourceById = new Map(
+      withPartner.map((row) => [
+        String(row.id ?? ''),
+        { lead_source: row.lead_source, partner_name: row.partner_name },
+      ]),
+    );
+    return withForm.map((row) => {
+      const id = String(row.id ?? '');
+      const source = sourceById.get(id);
+      const merged: Record<string, unknown> = {
+        ...row,
+        otp_verified: otpById.get(id) ?? row.otp_verified,
+      };
+      if (partnerSource) {
+        merged.lead_source = source?.lead_source ?? 'Direct';
+        merged.partner_name = source?.partner_name ?? null;
+      }
+      return this.compactListRow(toSafeLeadRow(merged));
+    });
+  }
+
+  /** Fill missing IP cities after the list is already on its way. */
+  private kickGeoFill(rows: Record<string, unknown>[]): void {
+    if (this.geoFillRunning) return;
+    const missing = rows.some((row) => {
+      const ip = String(row.ip ?? '').trim();
+      return Boolean(ip) && !String(row.ip_location ?? '').trim();
+    });
+    if (!missing) return;
+    this.geoFillRunning = true;
+    void this.enrichMissingIpLocations(rows)
+      .catch((err) => console.error('LeadsService.kickGeoFill', err))
+      .finally(() => {
+        this.geoFillRunning = false;
+      });
+  }
+
   async getAll(): Promise<Record<string, unknown>[]> {
     const leads = await this.fetchActiveLeadsPaged();
-    const withOtp = await this.withOtpVerified(leads);
-    const safe = await this.safeLeads(withOtp);
-    const withGeo = await this.enrichMissingIpLocations(safe);
-    return this.enrichWithPartnerSource(withGeo);
+    const rows = await this.presentLeadList(leads);
+    this.kickGeoFill(rows);
+    return rows;
   }
 
   /**
@@ -1667,8 +1760,7 @@ export class LeadsService {
     const id = agentId.trim();
     if (!id) return [];
     const leads = await this.fetchActiveLeadsPaged({ agentId: id });
-    const withOtp = await this.withOtpVerified(leads);
-    return await this.safeLeads(withOtp);
+    return this.presentLeadList(leads, { partnerSource: false });
   }
 
   /**
