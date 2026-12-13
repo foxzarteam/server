@@ -15,7 +15,7 @@
     "test:public-error": "npx ts-node --transpile-only scripts/test-public-error.ts",
     "test:whatsapp": "npx ts-node --transpile-only scripts/test-whatsapp-webhook.ts",
     "test:authz": "npx ts-node --transpile-only scripts/test-authz-gates.ts",
-    "test:rules": "node ../az_web/scripts/assert-loan-rules-sync.mjs",
+    "test:rules": "node ../az_web/scripts/assert-loan-rules-sync.mjs && node ../az_web/scripts/assert-balance-transfer-sync.mjs",
     "test": "npm run test:rules && npm run test:pan && npm run test:leads && npm run test:mobile-pan && npm run test:wallet && npm run test:public-error && npm run test:whatsapp && npm run test:authz",
     "typecheck": "tsc --noEmit"
   },
@@ -31,7 +31,6 @@
     "class-validator": "^0.14.1",
     "compression": "^1.8.1",
     "express": "^4.18.2",
-    "firebase-admin": "^13.10.0",
     "helmet": "^8.3.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"

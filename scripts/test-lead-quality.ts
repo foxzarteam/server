@@ -17,6 +17,7 @@ import { sanitizePublicLead } from '../src/security/pan-crypto';
 import { slugToLeadCategory, isInsTypeSlug } from '../src/catalog/catalog';
 import { statusLabel } from '../src/leads/lead-present';
 import { underReviewText } from '../src/whatsapp/whatsapp-templates';
+import { prepareBalanceTransferLead } from '../src/leads/balance-transfer-apply';
 
 // —— client IP ——
 assert.strictEqual(
@@ -419,6 +420,30 @@ assert.deepStrictEqual(creditCardLeadColumns({ creditCardKind: 'normal', fdAmoun
   fd_amount: null,
   cibil_band: 'above_680',
 });
+
+const balanceTransferInput = {
+  loanType: 'Home Loan',
+  bank: 'HDFC Bank',
+  balance: '₹15–25 Lakh',
+  rate: '9–9.75%',
+  topup: 'No, Only Rate Reduction',
+  emiDuration: '12–24 Months',
+  emiTrack: 'All EMIs Paid on Time (0 Bounces)',
+  employment: 'Salaried (Bank Account Transfer)',
+  income: '₹35,000–₹60,000',
+};
+assert.strictEqual(prepareBalanceTransferLead(balanceTransferInput, '000000').ok, false);
+assert.strictEqual(prepareBalanceTransferLead(balanceTransferInput, '012345').ok, false);
+const preparedTransfer = prepareBalanceTransferLead(balanceTransferInput, '302002');
+assert.strictEqual(preparedTransfer.ok, true);
+if (preparedTransfer.ok) assert.strictEqual(preparedTransfer.form.leadQuality, 'Qualified Lead');
+assert.strictEqual(
+  prepareBalanceTransferLead({ ...balanceTransferInput, balance: 'Below ₹15 Lakh' }, '302002').ok,
+  false,
+);
+const otherBank = prepareBalanceTransferLead({ ...balanceTransferInput, bank: 'My NBFC' }, '302002');
+assert.strictEqual(otherBank.ok, true);
+assert.strictEqual(prepareBalanceTransferLead({ ...balanceTransferInput, bank: '!!' }, '302002').ok, false);
 
 assertAdminVehicleDto()
   .then(() => {

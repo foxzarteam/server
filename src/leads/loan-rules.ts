@@ -37,7 +37,7 @@ export const MSG_FOIR =
 
 /** Same reducing-balance inputs as the public EMI calculator defaults. */
 export const FOIR_ANNUAL_RATE = 12;
-export const FOIR_YEARS = 4;
+export const FOIR_YEARS = 5;
 export const FOIR_SALARIED = 0.5;
 export const FOIR_SELF_EMPLOYED = 0.45;
 
@@ -124,7 +124,7 @@ export function netMonthlyIncomeTooLow(income: number | null | undefined, catego
 /**
  * Loans: reject cash/cheque salary, low CIBIL, or a FOIR breach.
  * FOIR is (existing EMI + EMI of the requested loan amount) / net income.
- * Salaried cap is 50%. Self-employed cap is 45%. The loan EMI uses 12% for 4 years.
+ * Salaried cap is 50%. Self-employed cap is 45%. The loan EMI uses 12% for 5 years.
  * With no loan amount, only an existing EMI of half the income or more is rejected.
  * Vehicle loan: reject cash/cheque salary, or CIBIL below 650. No EMI rule.
  * A missing or non-positive income is a field error, not this popup.

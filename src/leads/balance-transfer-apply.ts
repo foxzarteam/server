@@ -62,7 +62,7 @@ export function prepareBalanceTransferLead(
   pincode: string,
 ): { ok: true; form: BalanceTransferForm } | { ok: false; message: string } {
   const pin = String(pincode ?? "").replace(/\D/g, "");
-  if (!/^\d{6}$/.test(pin)) return { ok: false, message: "Enter a 6-digit pincode." };
+  if (!/^[1-9][0-9]{5}$/.test(pin)) return { ok: false, message: "Enter a valid 6-digit Indian pincode." };
 
   const loanType = String(input.loanType ?? "").trim();
   if (!includesValue(LOAN_TYPES, loanType)) return { ok: false, message: "Select your existing loan type." };
