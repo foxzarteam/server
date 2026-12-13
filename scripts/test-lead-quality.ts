@@ -157,6 +157,25 @@ assert.strictEqual(
   loanNotEligibleMessage({ netMonthlyIncome: 40000, cibilBand: 'above_680', hasExistingEmi: true, totalMonthlyEmi: 19999 }),
   null,
 );
+assert.ok(
+  loanNotEligibleMessage({
+    netMonthlyIncome: 18000,
+    cibilBand: 'above_700',
+    hasExistingEmi: false,
+    totalMonthlyEmi: 0,
+    requiredAmount: 500000,
+  })?.includes('loan amount'),
+);
+assert.strictEqual(
+  loanNotEligibleMessage({
+    netMonthlyIncome: 40000,
+    cibilBand: 'above_700',
+    hasExistingEmi: false,
+    totalMonthlyEmi: 0,
+    requiredAmount: 500000,
+  }),
+  null,
+);
 assert.strictEqual(
   personalLoanEmploymentError({
     category: 'vehicle_loan',

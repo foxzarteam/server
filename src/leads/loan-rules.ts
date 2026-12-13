@@ -32,6 +32,23 @@ export const MSG_CIBIL_BELOW_650 =
   'Sorry, you are not eligible for this loan. A CIBIL score below 650 does not meet the current criteria.';
 export const MSG_EMI_HALF =
   'Sorry, you are not eligible for this loan. Your existing EMI is half or more of your net monthly income.';
+export const MSG_FOIR =
+  'Sorry, you are not eligible for this loan. The EMI for this loan amount, with your existing EMI, is more than the allowed share of your net monthly income.';
+
+/** Same reducing-balance inputs as the public EMI calculator defaults. */
+export const FOIR_ANNUAL_RATE = 12;
+export const FOIR_YEARS = 4;
+export const FOIR_SALARIED = 0.5;
+export const FOIR_SELF_EMPLOYED = 0.45;
+
+/** Monthly EMI for the loan amount the customer asked for. */
+export function monthlyReducingEmi(principal: number): number {
+  if (!(principal > 0)) return 0;
+  const monthlyRate = FOIR_ANNUAL_RATE / 100 / 12;
+  const months = FOIR_YEARS * 12;
+  const growth = Math.pow(1 + monthlyRate, months);
+  return Math.round((principal * monthlyRate * growth) / (growth - 1));
+}
 export const MSG_SALARY_CASH =
   'Sorry, you are not eligible for this loan. Salary credited in cash or by cheque does not meet the current criteria. Please apply if your salary is credited to a bank account.';
 
@@ -105,7 +122,10 @@ export function netMonthlyIncomeTooLow(income: number | null | undefined, catego
 }
 
 /**
- * Loans: reject cash/cheque salary, low CIBIL, or EMI that is half or more of net income.
+ * Loans: reject cash/cheque salary, low CIBIL, or a FOIR breach.
+ * FOIR is (existing EMI + EMI of the requested loan amount) / net income.
+ * Salaried cap is 50%. Self-employed cap is 45%. The loan EMI uses 12% for 4 years.
+ * With no loan amount, only an existing EMI of half the income or more is rejected.
  * Vehicle loan: reject cash/cheque salary, or CIBIL below 650. No EMI rule.
  * A missing or non-positive income is a field error, not this popup.
  */
@@ -116,6 +136,7 @@ export function loanNotEligibleMessage(dto: {
   cibilBand?: string | null;
   hasExistingEmi?: boolean | null;
   totalMonthlyEmi?: number | null;
+  requiredAmount?: number | null;
 }): string | null {
   const employment = String(dto.employmentType ?? '')
     .trim()
@@ -130,7 +151,17 @@ export function loanNotEligibleMessage(dto: {
     return null;
   }
   if (cibilFailsEligibility(band, dto.category)) return MSG_CIBIL_BELOW;
-  const emi = Number(dto.totalMonthlyEmi);
-  if (dto.hasExistingEmi === true && Number.isFinite(emi) && emi * 2 >= income) return MSG_EMI_HALF;
+  const existing =
+    dto.hasExistingEmi === true && Number.isFinite(Number(dto.totalMonthlyEmi))
+      ? Math.max(0, Math.round(Number(dto.totalMonthlyEmi)))
+      : 0;
+  const principal = Number(dto.requiredAmount);
+  const proposed = Number.isFinite(principal) && principal > 0 ? monthlyReducingEmi(principal) : 0;
+  if (proposed > 0) {
+    const cap = employment === 'self_employed' ? FOIR_SELF_EMPLOYED : FOIR_SALARIED;
+    if ((existing + proposed) * 100 >= income * cap * 100) return MSG_FOIR;
+    return null;
+  }
+  if (existing > 0 && existing * 2 >= income) return MSG_EMI_HALF;
   return null;
 }
