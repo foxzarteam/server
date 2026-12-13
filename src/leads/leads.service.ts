@@ -29,10 +29,8 @@ import {
   CODE_LOAN_AMOUNT_REQUIRED,
   leadLoanAmount,
   MSG_LOAN_AMOUNT_REQUIRED,
-  PERSONAL_LOAN_AMOUNT_MAX,
-  PERSONAL_LOAN_AMOUNT_MIN,
-  VEHICLE_LOAN_AMOUNT_MIN,
   isStoredLoanCategory,
+  effectiveLoanAmountBounds,
   personalLoanAmountError,
   resolvePersonalLoanAmounts,
 } from '../wallet/loan-amount';
@@ -482,10 +480,7 @@ export class LeadsService {
       loanAmt: dto.loanAmt,
     });
     const bounds = await this.servicesService.amountBoundsBySlug(category.replace(/_/g, '-'));
-    const fallback = isVehicleLoanCategory(category)
-      ? { min: VEHICLE_LOAN_AMOUNT_MIN, max: PERSONAL_LOAN_AMOUNT_MAX }
-      : { min: PERSONAL_LOAN_AMOUNT_MIN, max: PERSONAL_LOAN_AMOUNT_MAX };
-    const amtErr = personalLoanAmountError(amounts.requiredAmount, bounds ?? fallback);
+    const amtErr = personalLoanAmountError(amounts.requiredAmount, effectiveLoanAmountBounds(category, bounds));
     if (amtErr) return { ok: false, message: amtErr };
     return { ok: true, amounts };
   }
@@ -1265,7 +1260,7 @@ export class LeadsService {
         loanAmt: dto.loanAmt,
       });
       const bounds = await this.servicesService.amountBoundsBySlug(category.replace(/_/g, '-'));
-      const amtErr = personalLoanAmountError(amounts.requiredAmount, bounds ?? undefined);
+      const amtErr = personalLoanAmountError(amounts.requiredAmount, effectiveLoanAmountBounds(category, bounds));
       if (amtErr) return { ok: false, field: 'requiredAmount', message: amtErr };
     }
     if (category === 'insurance' && !normalizeStoredInsType(category, dto.insType)) {
@@ -1380,7 +1375,7 @@ export class LeadsService {
         loanAmt: dto.loanAmt,
       });
       const bounds = await this.servicesService.amountBoundsBySlug(category.replace(/_/g, '-'));
-      const amtErr = personalLoanAmountError(amounts.requiredAmount, bounds ?? undefined);
+      const amtErr = personalLoanAmountError(amounts.requiredAmount, effectiveLoanAmountBounds(category, bounds));
       if (amtErr) throw new LeadRuleError(amtErr);
       payload.required_amount = amounts.requiredAmount;
       payload.loan_amt = amounts.loanAmt;

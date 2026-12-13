@@ -85,7 +85,7 @@ export const OPENAPI_SPEC = {
                     description:
                       'Lead category = page slug with underscores (personal-loan → personal_loan). Rows come from public.category.',
                   },
-                  requiredAmount: { type: 'number', example: 500000, description: 'Personal loan only. Min and max come from category.limit_start and category.limit_end.' },
+                  requiredAmount: { type: 'number', example: 500000, description: 'Stored loan categories only. Min and max come from that product: personal ₹5,00,000–₹50,00,000, home and business ₹5,00,000–₹10,00,00,000, vehicle and loan against car ₹1,00,000–₹1,00,00,000. Category limit_start and limit_end override these when set, but cannot go below the minimum or above the maximum.' },
                   netMonthlyIncome: { type: 'number', example: 45000 },
                   insType: {
                     type: 'string',
