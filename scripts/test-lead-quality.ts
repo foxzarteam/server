@@ -204,7 +204,7 @@ assert.strictEqual(
   }),
   null,
 );
-assert.strictEqual(loanProfileError({ category: 'vehicle_loan', cibilBand: 'unknown' }), null);
+assert.ok(loanProfileError({ category: 'vehicle_loan', cibilBand: 'unknown' }));
 assert.strictEqual(loanProfileError({ cibilBand: 'above_680', hasExistingEmi: false, totalMonthlyEmi: 0 }), null);
 assert.strictEqual(loanProfileError({ cibilBand: 'unknown', hasExistingEmi: true, totalMonthlyEmi: 4500 }), null);
 assert.ok(loanProfileError({ cibilBand: 'above_680', hasExistingEmi: true, totalMonthlyEmi: 0 }));

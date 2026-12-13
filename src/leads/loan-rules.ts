@@ -22,7 +22,7 @@ export type CibilBand = (typeof CIBIL_BANDS)[number];
 
 /** Personal loan / credit card: only 700. Vehicle keeps the 650 set. */
 export const SELECTABLE_CIBIL_BANDS = ['above_700', 'below_700'] as const;
-export const SELECTABLE_VEHICLE_CIBIL_BANDS = ['above_650', 'below_650', 'unknown'] as const;
+export const SELECTABLE_VEHICLE_CIBIL_BANDS = ['above_650', 'below_650'] as const;
 
 export const MSG_NET_INCOME_MIN = 'Net monthly income must be at least ₹18,000';
 export const MSG_VEHICLE_NET_INCOME_MIN = 'Net monthly income must be at least ₹10,000';
