@@ -9,15 +9,19 @@ import {
   Patch,
   Post,
   Delete,
+  Query,
+  Res,
   UnauthorizedException,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   HttpException,
   UseGuards,
   UseInterceptors,
   UploadedFiles,
   Req,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
 import type { AdminActor } from '../common/admin-actor';
@@ -30,7 +34,7 @@ import {
 } from '../common/admin-crm.guard';
 import { sanitizePublicLead } from '../security/pan-crypto';
 import { allowRateLimitedAction } from '../security/rate-limit';
-import { requestClientIp, requestRateLimitIp } from '../common/client-ip';
+import { attributionClientIp, requestClientIp, requestRateLimitIp } from '../common/client-ip';
 import { throwLeadMutation } from './lead-http';
 import {
   AdminCreateLeadDto,
@@ -241,7 +245,8 @@ export class LeadsController {
         role: String(actor?.role ?? ''),
         email: String(actor?.email ?? ''),
       },
-      clientIp: requestClientIp(req),
+      // Body/header from Next BFF only — never Nest↔AWS socket IP.
+      clientIp: attributionClientIp(req, body.clientIp),
     });
 
     if (!result.ok) {
@@ -262,7 +267,7 @@ export class LeadsController {
   @HttpCode(HttpStatus.CREATED)
   async createForAdmin(
     @Body() dto: AdminCreateLeadDto,
-    @Req() req: { adminActor?: AdminActor },
+    @Req() req: Request & { adminActor?: AdminActor },
   ) {
     const actor = req.adminActor;
     const isAgent = String(actor?.role ?? '').toLowerCase() === 'agent';
@@ -313,7 +318,10 @@ export class LeadsController {
           totalMonthlyEmi: dto.totalMonthlyEmi,
           consentAccepted: true,
         },
-        { agentId: isAgent && actor?.sub ? actor.sub : undefined },
+        {
+          agentId: isAgent && actor?.sub ? actor.sub : undefined,
+          clientIp: attributionClientIp(req, dto.clientIp),
+        },
       );
     } catch (err) {
       if (err instanceof LeadRuleError) {
@@ -401,6 +409,41 @@ export class LeadsController {
    * Reveal full PAN for a lead. Actor identity comes from signed x-admin-actor
    * (AdminCrmGuard), never from the request body.
    */
+  /** Download a panel-apply document (admin/staff any lead; partner only own leads). */
+  @Get('admin/:id/documents')
+  @UseGuards(AdminPanelGuard)
+  async downloadLeadDocument(
+    @Param('id') id: string,
+    @Query('field') field: string,
+    @Query('index') indexRaw: string,
+    @Req() req: Request & { adminActor?: AdminActor },
+    @Res() res: Response,
+  ) {
+    const actor = req.adminActor;
+    if (!actor?.sub) throw new UnauthorizedException('Unauthorized');
+    const index = Number(indexRaw);
+    if (!String(field ?? '').trim() || !Number.isInteger(index) || index < 0) {
+      throw new BadRequestException('Invalid document request');
+    }
+
+    const result = await this.leadsService.getLeadDocumentFile({
+      leadId: id,
+      field: String(field).trim(),
+      index,
+      actor: { sub: actor.sub, role: String(actor.role ?? '') },
+    });
+    if (!result.ok) {
+      if (result.status === 403) throw new ForbiddenException(result.message);
+      throw new NotFoundException(result.message);
+    }
+
+    const safeName = result.filename.replace(/[^\w.\-()+ ]+/g, '_').slice(0, 120) || 'file';
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(result.body);
+  }
+
   @Post('admin/:id/pan/reveal')
   @UseGuards(AdminCrmGuard)
   @HttpCode(HttpStatus.OK)

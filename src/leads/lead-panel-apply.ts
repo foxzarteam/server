@@ -152,6 +152,82 @@ async function mapPool<T, R>(
   return results;
 }
 
+export const PANEL_APPLY_FILE_LABELS: Record<PanelApplyFileField, string> = {
+  panDoc: 'PAN card',
+  aadhaarDoc: 'Aadhaar card',
+  photoDoc: 'Photo',
+  salarySlips: 'Salary slips',
+  itrs: 'ITR',
+  gstCert: 'GST/MSME certificate',
+  propertyPaper: 'Property paper',
+  vehicleRc: 'Vehicle RC',
+  bankStatement: 'Bank statement',
+  otherDoc: 'Other document',
+  previousInsurance: 'Previous insurance',
+};
+
+export type PanelApplyDocumentMeta = {
+  field: PanelApplyFileField;
+  index: number;
+  label: string;
+  name: string;
+  size: number;
+  contentType: string;
+};
+
+/** Safe document list for CRM view (no R2 keys, no passwords). */
+export function presentPanelApplyDocuments(fileData: unknown): PanelApplyDocumentMeta[] {
+  if (!fileData || typeof fileData !== 'object' || Array.isArray(fileData)) return [];
+  const files = (fileData as { files?: unknown }).files;
+  if (!files || typeof files !== 'object' || Array.isArray(files)) return [];
+  const out: PanelApplyDocumentMeta[] = [];
+  for (const field of PANEL_APPLY_FILE_FIELDS) {
+    const list = (files as Record<string, unknown>)[field];
+    if (!Array.isArray(list)) continue;
+    list.forEach((raw, index) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+      const entry = raw as Partial<PanelApplyFileEntry>;
+      const name = String(entry.name ?? '').trim();
+      if (!name) return;
+      out.push({
+        field,
+        index,
+        label: PANEL_APPLY_FILE_LABELS[field],
+        name,
+        size: Number(entry.size) || 0,
+        contentType: String(entry.contentType ?? 'application/octet-stream'),
+      });
+    });
+  }
+  return out;
+}
+
+export function resolvePanelApplyFileEntry(
+  fileData: unknown,
+  field: string,
+  index: number,
+): PanelApplyFileEntry | null {
+  if (!isPanelApplyFileField(field)) return null;
+  if (!Number.isInteger(index) || index < 0) return null;
+  if (!fileData || typeof fileData !== 'object' || Array.isArray(fileData)) return null;
+  const files = (fileData as { files?: unknown }).files;
+  if (!files || typeof files !== 'object' || Array.isArray(files)) return null;
+  const list = (files as Record<string, unknown>)[field];
+  if (!Array.isArray(list) || index >= list.length) return null;
+  const raw = list[index];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const entry = raw as Partial<PanelApplyFileEntry>;
+  const key = String(entry.key ?? '').trim();
+  if (!key || key.includes('..') || !key.startsWith('leads/')) return null;
+  return {
+    key,
+    name: String(entry.name ?? 'file').slice(0, 120) || 'file',
+    size: Number(entry.size) || 0,
+    contentType: String(entry.contentType ?? 'application/octet-stream'),
+    uploadedAt: String(entry.uploadedAt ?? ''),
+  };
+}
+
 export async function uploadPanelApplyFiles(opts: {
   leadId: string;
   files: PanelApplyUpload[];

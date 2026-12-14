@@ -3,7 +3,7 @@
  * From server/:  npm run test:leads
  */
 import assert from 'assert';
-import { extractClientIp, requestRateLimitIp } from '../src/common/client-ip';
+import { attributionClientIp, extractClientIp, requestRateLimitIp } from '../src/common/client-ip';
 import {
   buildLocationLabel,
   isPrivateOrLocalIp,
@@ -50,6 +50,21 @@ assert.strictEqual(
     headers: { 'x-az-client-ip': '203.0.113.10', 'x-forwarded-for': '198.51.100.7' },
   }),
   '198.51.100.7',
+);
+// Attribution must ignore Nest socket (AWS/BFF host) — only header/body.
+assert.strictEqual(
+  attributionClientIp(
+    { headers: {}, ip: '52.200.33.162', socket: { remoteAddress: '52.200.33.162' } },
+    null,
+  ),
+  null,
+);
+assert.strictEqual(
+  attributionClientIp(
+    { headers: { 'x-az-client-ip': '203.0.113.10' }, ip: '52.200.33.162' },
+    null,
+  ),
+  '203.0.113.10',
 );
 
 // —— private ranges ——

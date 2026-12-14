@@ -80,11 +80,13 @@ import {
 import {
   panelApplyFormExtras,
   parsePanelApplyPasswords,
+  presentPanelApplyDocuments,
+  resolvePanelApplyFileEntry,
   uploadPanelApplyFiles,
   type PanelApplyActor,
   type PanelApplyUpload,
 } from './lead-panel-apply';
-import { r2DeleteObject, r2DeletePrefix } from '../storage/r2';
+import { r2DeleteObject, r2DeletePrefix, r2GetObject } from '../storage/r2';
 import { LEAD_DRAFT_PAN } from './lead-draft';
 import {
   blockingApplicationMessage,
@@ -146,24 +148,30 @@ export class LeadsService {
   private async overlayFormRows(rows: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
     const ids = [...new Set(rows.map((row) => String(row.id ?? '').trim()).filter(Boolean))];
     if (!ids.length) return rows;
-    const byId = new Map<string, unknown>();
+    const byId = new Map<string, { form_data?: unknown; file_data?: unknown }>();
     await this.mapInChunks(ids, 100, 6, async (chunk) => {
       const { data, error } = await this.supabase
         .from(TABLE_LEAD_DETAILS)
-        .select('lead_id, form_data')
+        .select('lead_id, form_data, file_data')
         .in('lead_id', chunk);
       if (error || !data) {
         if (error) console.error('LeadsService.overlayFormRows', error.message);
         return;
       }
       for (const row of data) {
-        byId.set(
-          String((row as { lead_id?: string }).lead_id ?? ''),
-          (row as { form_data?: unknown }).form_data,
-        );
+        byId.set(String((row as { lead_id?: string }).lead_id ?? ''), {
+          form_data: (row as { form_data?: unknown }).form_data,
+          file_data: (row as { file_data?: unknown }).file_data,
+        });
       }
     });
-    return rows.map((row) => overlayLeadForm(row, byId.get(String(row.id ?? '').trim())));
+    return rows.map((row) => {
+      const detail = byId.get(String(row.id ?? '').trim());
+      const merged = overlayLeadForm(row, detail?.form_data);
+      const documents = presentPanelApplyDocuments(detail?.file_data);
+      if (documents.length) merged.documents = documents;
+      return merged;
+    });
   }
 
   private async overlayForm(row: Record<string, unknown> | null): Promise<Record<string, unknown> | null> {
@@ -1759,6 +1767,60 @@ export class LeadsService {
     if (!id) return [];
     const leads = await this.fetchActiveLeadsPaged({ agentId: id });
     return this.presentLeadList(leads, { partnerSource: false });
+  }
+
+  /** Stream a panel-apply document for admin/partner (partner only for own leads). */
+  async getLeadDocumentFile(opts: {
+    leadId: string;
+    field: string;
+    index: number;
+    actor: { sub: string; role: string };
+  }): Promise<
+    | { ok: true; body: Buffer; contentType: string; filename: string }
+    | { ok: false; status: 403 | 404; message: string }
+  > {
+    const leadId = opts.leadId.trim();
+    if (!leadId) return { ok: false, status: 404, message: 'Lead not found' };
+
+    const { data: lead, error: leadError } = await this.leads
+      .select('id, agent_id, is_active')
+      .eq('id', leadId)
+      .maybeSingle();
+    if (leadError || !lead || lead.is_active === false) {
+      return { ok: false, status: 404, message: 'Lead not found' };
+    }
+
+    const role = String(opts.actor.role ?? '').toLowerCase();
+    if (role === 'agent') {
+      if (String(lead.agent_id ?? '').trim() !== opts.actor.sub.trim()) {
+        return { ok: false, status: 403, message: 'Not allowed' };
+      }
+    } else if (role !== 'admin' && role !== 'staff') {
+      return { ok: false, status: 403, message: 'Not allowed' };
+    }
+
+    const { data: detail, error: detailError } = await this.supabase
+      .from(TABLE_LEAD_DETAILS)
+      .select('file_data')
+      .eq('lead_id', leadId)
+      .maybeSingle();
+    if (detailError) {
+      console.error('LeadsService.getLeadDocumentFile', detailError.message);
+      return { ok: false, status: 404, message: 'Document not found' };
+    }
+
+    const entry = resolvePanelApplyFileEntry(detail?.file_data, opts.field, opts.index);
+    if (!entry) return { ok: false, status: 404, message: 'Document not found' };
+
+    const file = await r2GetObject(entry.key);
+    if (!file.ok) return { ok: false, status: 404, message: 'Document not found' };
+
+    return {
+      ok: true,
+      body: file.body,
+      contentType: entry.contentType || file.contentType,
+      filename: entry.name,
+    };
   }
 
   /**

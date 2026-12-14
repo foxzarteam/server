@@ -86,6 +86,14 @@ export function requestClientIp(req: IpRequest, bodyIp?: string | null): string 
   );
 }
 
+/**
+ * Visitor IP for lead location — never use the Nest socket (that is usually the
+ * Next/BFF or ALB host, e.g. AWS US-East), only BFF header / body / proxy chain.
+ */
+export function attributionClientIp(req: IpRequest, bodyIp?: string | null): string | null {
+  return extractClientIp(req.headers ?? {}, null, bodyIp);
+}
+
 /** Rate limits: ignore spoofable x-az-client-ip / body IP. */
 export function requestRateLimitIp(req: IpRequest): string | null {
   return extractClientIp(
