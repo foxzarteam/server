@@ -132,6 +132,26 @@ export function parsePanelApplyPasswords(body: Record<string, unknown>): Record<
   return out;
 }
 
+const R2_UPLOAD_CONCURRENCY = 6;
+
+async function mapPool<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const runners = Array.from({ length: Math.min(concurrency, Math.max(items.length, 1)) }, async () => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      results[i] = await worker(items[i], i);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
 export async function uploadPanelApplyFiles(opts: {
   leadId: string;
   files: PanelApplyUpload[];
@@ -142,7 +162,15 @@ export async function uploadPanelApplyFiles(opts: {
   | { ok: false; error: string }
 > {
   const now = new Date().toISOString();
-  const filesMap: Record<string, PanelApplyFileEntry[]> = {};
+  const prepared: Array<{
+    field: PanelApplyFileField;
+    buffer: Buffer;
+    originalname: string;
+    size: number;
+    ext: string;
+    index: number;
+  }> = [];
+  const perFieldCount = new Map<string, number>();
 
   for (const file of opts.files) {
     if (!file.buffer?.length) continue;
@@ -154,23 +182,46 @@ export async function uploadPanelApplyFiles(opts: {
     if (file.field === 'photoDoc' && ext === 'pdf') {
       return { ok: false, error: 'Photo must be JPG or PNG.' };
     }
-    const index = (filesMap[file.field]?.length ?? 0) + 1;
-    const key = `leads/${opts.leadId}/${file.field}-${index}-${Date.now()}.${ext}`;
-    const uploaded = await r2PutObject({
+    const index = (perFieldCount.get(file.field) ?? 0) + 1;
+    perFieldCount.set(file.field, index);
+    prepared.push({
+      field: file.field,
+      buffer: file.buffer,
+      originalname: file.originalname,
+      size: file.size,
+      ext,
+      index,
+    });
+  }
+
+  const stamp = Date.now();
+  const uploaded = await mapPool(prepared, R2_UPLOAD_CONCURRENCY, async (file) => {
+    const key = `leads/${opts.leadId}/${file.field}-${file.index}-${stamp}.${file.ext}`;
+    const result = await r2PutObject({
       key,
       body: file.buffer,
-      contentType: contentTypeForExt(ext),
+      contentType: contentTypeForExt(file.ext),
     });
-    if (!uploaded.ok) return uploaded;
-    const list = filesMap[file.field] ?? [];
-    list.push({
-      key,
-      name: safeFileName(file.originalname),
-      size: file.size,
-      contentType: contentTypeForExt(ext),
-      uploadedAt: now,
-    });
-    filesMap[file.field] = list;
+    if (!result.ok) return { ok: false as const, error: result.error };
+    return {
+      ok: true as const,
+      field: file.field,
+      entry: {
+        key,
+        name: safeFileName(file.originalname),
+        size: file.size,
+        contentType: contentTypeForExt(file.ext),
+        uploadedAt: now,
+      } satisfies PanelApplyFileEntry,
+    };
+  });
+
+  const filesMap: Record<string, PanelApplyFileEntry[]> = {};
+  for (const item of uploaded) {
+    if (!item.ok) return { ok: false, error: item.error };
+    const list = filesMap[item.field] ?? [];
+    list.push(item.entry);
+    filesMap[item.field] = list;
   }
 
   return {

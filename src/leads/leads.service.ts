@@ -1188,7 +1188,15 @@ export class LeadsService {
 
   async create(
     dto: CreateLeadDto,
-    meta?: { clientIp?: string | null; agentId?: string | null; skipEligibility?: boolean },
+    meta?: {
+      clientIp?: string | null;
+      agentId?: string | null;
+      skipEligibility?: boolean;
+      /** Panel apply already ran validateAdminCreate — skip repeat gates/amount work. */
+      preValidated?: boolean;
+      /** Extra form_data keys written in the same lead_details upsert as create. */
+      panelFormExtras?: Record<string, unknown>;
+    },
   ): Promise<Record<string, unknown> | null> {
     const panUpper = normalizePan(dto.pan);
     if (!isValidPanFormat(panUpper)) {
@@ -1197,32 +1205,42 @@ export class LeadsService {
 
     const category = normalizeStoredCategory(dto.category || 'personal_loan');
     if (isVehicleLoanCategory(category)) {
-      const vehicleCategory = await this.servicesService.resolveVehicleCategory(dto.vehicleCategory);
-      if (!vehicleCategory) throw new LeadRuleError('Select vehicle category.');
-      dto.vehicleCategory = vehicleCategory;
+      if (!meta?.preValidated) {
+        const vehicleCategory = await this.servicesService.resolveVehicleCategory(dto.vehicleCategory);
+        if (!vehicleCategory) throw new LeadRuleError('Select vehicle category.');
+        dto.vehicleCategory = vehicleCategory;
+      }
       dto.hasExistingEmi = false;
       dto.totalMonthlyEmi = 0;
     }
-    if (meta?.skipEligibility) {
-      const empErr = personalLoanEmploymentError(dto);
-      if (empErr) {
-        throw new LeadRuleError(empErr);
+    if (!meta?.preValidated) {
+      if (meta?.skipEligibility) {
+        const empErr = personalLoanEmploymentError(dto);
+        if (empErr) {
+          throw new LeadRuleError(empErr);
+        }
+      } else {
+        const portalLoan = this.readPortalLoan(dto);
+        if (!portalLoan.ok) {
+          throw new LeadRuleError(portalLoan.message, portalLoan.code);
+        }
       }
-    } else {
-      const portalLoan = this.readPortalLoan(dto);
-      if (!portalLoan.ok) {
-        throw new LeadRuleError(portalLoan.message, portalLoan.code);
-      }
+
+      const nameErr = leadFullNameError(dto.fullName);
+      if (nameErr) throw new LeadRuleError(nameErr);
     }
 
-    const nameErr = leadFullNameError(dto.fullName);
-    if (nameErr) throw new LeadRuleError(nameErr);
-
-    const gates = await this.evaluateApplicationGates({
-      mobileNumber: dto.mobileNumber,
-      category,
-      insType: dto.insType,
-    });
+    const gates = meta?.preValidated
+      ? {
+          allowed: true as const,
+          category,
+          insType: normalizeStoredInsType(category, dto.insType),
+        }
+      : await this.evaluateApplicationGates({
+          mobileNumber: dto.mobileNumber,
+          category,
+          insType: dto.insType,
+        });
     if (!gates.allowed) {
       throw new LeadRuleError(
         gates.message || MSG_PHONE_PRODUCT_BLOCKED,
@@ -1269,9 +1287,14 @@ export class LeadsService {
         requiredAmount: dto.requiredAmount,
         loanAmt: dto.loanAmt,
       });
-      const bounds = await this.servicesService.amountBoundsBySlug(category.replace(/_/g, '-'));
-      const amtErr = personalLoanAmountError(amounts.requiredAmount, effectiveLoanAmountBounds(category, bounds));
-      if (amtErr) throw new LeadRuleError(amtErr);
+      if (!meta?.preValidated) {
+        const bounds = await this.servicesService.amountBoundsBySlug(category.replace(/_/g, '-'));
+        const amtErr = personalLoanAmountError(
+          amounts.requiredAmount,
+          effectiveLoanAmountBounds(category, bounds),
+        );
+        if (amtErr) throw new LeadRuleError(amtErr);
+      }
       payload.required_amount = amounts.requiredAmount;
       payload.loan_amt = amounts.loanAmt;
       payload.net_monthly_income = dto.netMonthlyIncome;
@@ -1283,13 +1306,17 @@ export class LeadsService {
       payload.ins_type = gates.insType || dto.insType;
     }
     if (category === 'credit_card') {
-      if (dto.creditCardKind) {
+      if (dto.creditCardKind && !meta?.preValidated) {
         const cardErr = creditCardProfileError(dto);
         if (cardErr) throw new LeadRuleError(cardErr);
         const notEligible = loanNotEligibleMessage(dto);
         if (notEligible) throw new LeadRuleError(notEligible, 'LOAN_NOT_ELIGIBLE');
       }
       Object.assign(payload, creditCardLeadColumns(dto), creditCardWorkColumns(dto));
+    }
+
+    if (meta?.panelFormExtras && Object.keys(meta.panelFormExtras).length) {
+      Object.assign(payload, meta.panelFormExtras);
     }
 
     const { data, errorMessage } = await this.insertLead(payload, 'LeadsService.create');
@@ -1358,6 +1385,8 @@ export class LeadsService {
       }
     }
 
+    const extras = panelApplyFormExtras(opts.body);
+
     let created: Record<string, unknown> | null;
     try {
       created = await this.create(
@@ -1388,6 +1417,8 @@ export class LeadsService {
           clientIp: opts.clientIp,
           agentId: isAgent ? opts.actor.userId : undefined,
           skipEligibility,
+          preValidated: true,
+          panelFormExtras: extras,
         },
       );
     } catch (err) {
@@ -1407,10 +1438,6 @@ export class LeadsService {
     }
 
     const leadId = String(created.id);
-    const extras = panelApplyFormExtras(opts.body);
-    if (!(await this.saveFormData(leadId, extras))) {
-      return { ok: false, message: 'Lead saved, but extra form details could not be stored.' };
-    }
 
     if (opts.files.length) {
       const uploaded = await uploadPanelApplyFiles({
