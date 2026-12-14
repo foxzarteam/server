@@ -91,7 +91,7 @@ export function normalizeLeadInsType(
 
 function canonicalCategory(category?: string | null): string {
   const c = String(category ?? '').trim();
-  if (c === 'car_loan' || c === 'car-loan') return 'vehicle_loan';
+  if (c === 'car_loan') return 'vehicle_loan';
   return c || 'personal_loan';
 }
 

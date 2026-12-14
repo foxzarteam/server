@@ -74,7 +74,7 @@ function lead(
   const r = evaluateDuplicateGates({
     mobile: MOBILE_A,
     category: 'vehicle_loan',
-    existingLeads: [lead({ category: 'car_loan', status: 'rejected' })],
+    existingLeads: [lead({ category: 'vehicle_loan', status: 'rejected' })],
   });
   assert.strictEqual(r.allowed, false);
   if (!r.allowed && r.gate === 2) {

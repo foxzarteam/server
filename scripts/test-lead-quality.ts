@@ -84,12 +84,12 @@ assert.strictEqual(
   null,
 );
 assert.ok(
-  personalLoanEmploymentError({ category: 'vehicle_loan', netMonthlyIncome: 12000 })?.includes('salaried'),
+  personalLoanEmploymentError({ category: 'vehicle_loan', netMonthlyIncome: 20000 })?.includes('salaried'),
 );
 assert.strictEqual(
   personalLoanEmploymentError({
     category: 'vehicle_loan',
-    netMonthlyIncome: 12000,
+    netMonthlyIncome: 20000,
     employmentType: 'salaried_bank',
   }),
   null,
@@ -106,9 +106,9 @@ assert.strictEqual(
   personalLoanEmploymentError({ netMonthlyIncome: 50000, employmentType: 'salaried_cash' }),
   null,
 );
-assert.ok(personalLoanEmploymentError({ netMonthlyIncome: 17999, employmentType: 'salaried_bank' })?.includes('18,000'));
+assert.ok(personalLoanEmploymentError({ netMonthlyIncome: 19999, employmentType: 'salaried_bank' })?.includes('20,000'));
 assert.strictEqual(
-  personalLoanEmploymentError({ netMonthlyIncome: 18000, employmentType: 'salaried_bank' }),
+  personalLoanEmploymentError({ netMonthlyIncome: 20000, employmentType: 'salaried_bank' }),
   null,
 );
 assert.strictEqual(
@@ -152,20 +152,21 @@ assert.strictEqual(
 );
 assert.strictEqual(
   loanNotEligibleMessage({ netMonthlyIncome: 40000, cibilBand: 'above_680', hasExistingEmi: true, totalMonthlyEmi: 20000 }),
-  'Sorry, you are not eligible for this loan. Your existing EMI is half or more of your net monthly income.',
+  null,
 );
 assert.strictEqual(
   loanNotEligibleMessage({ netMonthlyIncome: 40000, cibilBand: 'above_680', hasExistingEmi: true, totalMonthlyEmi: 19999 }),
   null,
 );
-assert.ok(
+assert.strictEqual(
   loanNotEligibleMessage({
-    netMonthlyIncome: 18000,
+    netMonthlyIncome: 20000,
     cibilBand: 'above_700',
     hasExistingEmi: false,
     totalMonthlyEmi: 0,
     requiredAmount: 500000,
-  })?.includes('loan amount'),
+  }),
+  null,
 );
 assert.strictEqual(
   loanNotEligibleMessage({
@@ -180,36 +181,64 @@ assert.strictEqual(
 assert.strictEqual(
   personalLoanEmploymentError({
     category: 'vehicle_loan',
-    netMonthlyIncome: 10000,
+    netMonthlyIncome: 20000,
     employmentType: 'self_employed',
   }),
   null,
 );
-assert.ok(personalLoanEmploymentError({ category: 'vehicle_loan', netMonthlyIncome: 9999 })?.includes('10,000'));
+assert.ok(personalLoanEmploymentError({ category: 'vehicle_loan', netMonthlyIncome: 19999 })?.includes('20,000'));
 assert.ok(
   loanNotEligibleMessage({
     category: 'vehicle_loan',
     netMonthlyIncome: 20000,
-    cibilBand: 'below_650',
+    cibilBand: 'below_680',
     hasExistingEmi: false,
     totalMonthlyEmi: 0,
-  })?.includes('650'),
+  })?.includes('680'),
+);
+assert.ok(
+  loanNotEligibleMessage({
+    category: 'loan_against_car',
+    netMonthlyIncome: 20000,
+    cibilBand: 'below_680',
+    hasExistingEmi: false,
+    totalMonthlyEmi: 0,
+  })?.includes('680'),
+);
+assert.strictEqual(
+  loanNotEligibleMessage({
+    category: 'loan_against_car',
+    netMonthlyIncome: 20000,
+    cibilBand: 'above_680',
+    hasExistingEmi: false,
+    totalMonthlyEmi: 0,
+  }),
+  null,
+);
+assert.strictEqual(
+  loanProfileError({ category: 'loan_against_car', cibilBand: 'above_680' }),
+  null,
 );
 assert.strictEqual(
   loanNotEligibleMessage({
     category: 'vehicle_loan',
     netMonthlyIncome: 20000,
-    cibilBand: 'above_650',
+    cibilBand: 'above_680',
     hasExistingEmi: true,
     totalMonthlyEmi: 15000,
   }),
   null,
 );
 assert.ok(loanProfileError({ category: 'vehicle_loan', cibilBand: 'unknown' }));
-assert.strictEqual(loanProfileError({ cibilBand: 'above_680', hasExistingEmi: false, totalMonthlyEmi: 0 }), null);
+assert.strictEqual(loanProfileError({ cibilBand: 'above_700', hasExistingEmi: false, totalMonthlyEmi: 0 }), null);
 assert.strictEqual(loanProfileError({ cibilBand: 'unknown', hasExistingEmi: true, totalMonthlyEmi: 4500 }), null);
-assert.ok(loanProfileError({ cibilBand: 'above_680', hasExistingEmi: true, totalMonthlyEmi: 0 }));
+assert.ok(loanProfileError({ cibilBand: 'above_700', hasExistingEmi: true, totalMonthlyEmi: 0 }));
 assert.ok(loanProfileError({ cibilBand: 'nope', hasExistingEmi: false, totalMonthlyEmi: 0 }));
+assert.strictEqual(
+  loanProfileError({ category: 'vehicle_loan', cibilBand: 'above_680', hasExistingEmi: false, totalMonthlyEmi: 0 }),
+  null,
+);
+assert.ok(loanProfileError({ category: 'vehicle_loan', cibilBand: 'above_650' }));
 assert.strictEqual(kycEmploymentBucket('salaried_cash'), 'salaried');
 assert.strictEqual(kycEmploymentBucket('self_employed'), 'self_employed');
 assert.strictEqual(kycEmploymentBucket('Self-Employed / Business'), 'self_employed');
@@ -228,7 +257,7 @@ assert.ok(personalLoanAmountError(9_000, { min: 10_000, max: 20_000 }));
 assert.ok(personalLoanAmountError(20_001, { min: 10_000, max: 20_000 }));
 assert.strictEqual(isStoredLoanCategory('personal_loan'), true);
 assert.strictEqual(isStoredLoanCategory('home_loan'), true);
-assert.strictEqual(isStoredLoanCategory('car_loan'), true);
+assert.strictEqual(isStoredLoanCategory('vehicle_loan'), true);
 assert.strictEqual(isStoredLoanCategory('business_loan'), true);
 assert.strictEqual(isStoredLoanCategory('insurance'), false);
 assert.strictEqual(isStoredLoanCategory('credit_card'), false);
@@ -301,7 +330,7 @@ assert.strictEqual(statusLabel('action_required'), 'KYC pending');
 assert.strictEqual(statusLabel('PENDING'), 'KYC pending');
 
 assert.strictEqual(leadRuleField(new LeadRuleError('Select vehicle category.')), 'vehicleCategory');
-assert.strictEqual(leadRuleField(new LeadRuleError('Net monthly income must be at least ₹10,000')), 'netMonthlyIncome');
+assert.strictEqual(leadRuleField(new LeadRuleError('Net monthly income must be at least ₹20,000')), 'netMonthlyIncome');
 assert.strictEqual(leadRuleField(new LeadRuleError('Sorry, below 650.', 'LOAN_NOT_ELIGIBLE')), undefined);
 assert.strictEqual(leadRuleField(new LeadRuleError('Invalid PAN format.')), 'pan');
 
@@ -315,8 +344,8 @@ async function assertAdminVehicleDto() {
     pincode: '302002',
     category: 'vehicle_loan',
     requiredAmount: 200000,
-    netMonthlyIncome: 10000,
-    cibilBand: 'above_650',
+    netMonthlyIncome: 20000,
+    cibilBand: 'above_680',
     vehicleCategory: 'taxi',
     employmentType: 'salaried_bank',
   });
@@ -391,7 +420,7 @@ assert.strictEqual(
     creditCardKind: 'fd',
     fdAmount: 5000,
     employmentType: 'salaried_bank',
-    netMonthlyIncome: 10000,
+    netMonthlyIncome: 20000,
     hasExistingEmi: false,
     totalMonthlyEmi: 0,
   }),

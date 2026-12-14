@@ -5,6 +5,7 @@ import {
   netMonthlyIncomeTooLow,
   selectableCibilBands,
   storedCibilBand,
+  usesVehicleCibilBands,
 } from './loan-rules';
 
 export {
@@ -109,12 +110,12 @@ export function loanProfileError(dto: {
   }
   const band = storedCibilBand(dto.cibilBand);
   if (!band) return 'Select your CIBIL score.';
-  if (isVehicleLoanCategory(dto.category)) {
-    if (band !== 'above_650' && band !== 'below_650') return 'Select your CIBIL score.';
+  if (usesVehicleCibilBands(dto.category)) {
+    if (band !== 'above_680' && band !== 'below_680') return 'Select your CIBIL score.';
     return null;
   }
   const allowed = selectableCibilBands(dto.category) as readonly string[];
-  const legacy = band === 'above_680' || band === 'below_680' || band === 'unknown';
+  const legacy = band === 'unknown';
   if (!allowed.includes(band) && !legacy) {
     return 'Select your CIBIL score.';
   }

@@ -7,7 +7,8 @@ export { isApprovedLeadStatus };
 /** Stored category key: lowercase, hyphens folded to underscores. */
 export function categoryLookupKeys(category?: string | null): string[] {
   const c = normalizeStoredCategory(category);
-  if (c === 'vehicle_loan' || c === 'car_loan') return ['vehicle_loan', 'car_loan'];
+  // Include legacy `car_loan` until DB remap (rename_car_loan_category.sql) has run.
+  if (c === 'vehicle_loan') return ['vehicle_loan', 'car_loan'];
   return [c];
 }
 
@@ -25,6 +26,7 @@ export function normalizeStoredCategory(category?: string | null): string {
     .trim()
     .toLowerCase()
     .replace(/-/g, '_');
+  if (c === 'car_loan') return 'vehicle_loan';
   return c || 'personal_loan';
 }
 
@@ -54,7 +56,7 @@ export function categoryLabel(category: unknown): string {
   if (c === 'personal_loan') return 'Personal Loan';
   if (c === 'insurance') return 'Insurance';
   if (c === 'credit_card') return 'Credit Card';
-  if (c === 'vehicle_loan' || c === 'car_loan') return 'Vehicle Loan';
+  if (c === 'vehicle_loan') return 'Vehicle Loan';
   if (c === 'balance_transfer_topup') return 'Balance Transfer & Top-Up';
   return c.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
 }

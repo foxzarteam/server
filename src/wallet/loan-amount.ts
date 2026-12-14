@@ -56,7 +56,7 @@ export function resolvePersonalLoanAmounts(input: {
   return { requiredAmount: null, loanAmt };
 }
 
-/** Lead category stored with underscores, e.g. personal_loan, home_loan, car_loan. */
+/** Lead category stored with underscores, e.g. personal_loan, home_loan, vehicle_loan. */
 export function isStoredLoanCategory(category: string | null | undefined): boolean {
   return /^[a-z][a-z0-9]*_loan$/.test(String(category ?? '').trim());
 }

@@ -481,7 +481,7 @@ assert.ok(!/5️⃣/.test(vehicleDocs));
 assert.ok(!/Salary Slips/.test(vehicleDocs));
 assert.ok(!/Bank Statement/.test(vehicleDocs));
 assert.ok(!/ITR/.test(vehicleDocs));
-assert.strictEqual(kycDocsRequestText(null, 'car_loan'), vehicleDocs);
+assert.strictEqual(kycDocsRequestText(null, 'vehicle_loan'), vehicleDocs);
 
 const rejectedNote = rejectedText();
 assert.strictEqual(rejectedNote.split('\n').filter((line) => line.trim()).length, 2);

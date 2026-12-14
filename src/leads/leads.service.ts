@@ -1308,7 +1308,7 @@ export class LeadsService {
 
   /**
    * Admin/partner multi-step product apply: lead row + form_data extras + file_data (R2).
-   * Business applications with yearly turnover skip FOIR (turnover is the income signal).
+   * Business applications with yearly turnover skip salary-floor checks (turnover is the income signal).
    */
   async createPanelApplication(opts: {
     dto: AdminCreateLeadDto;
