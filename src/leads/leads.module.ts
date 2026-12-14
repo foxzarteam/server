@@ -5,7 +5,6 @@ import { ServicesModule } from '../services/services.module';
 import { UsersModule } from '../users/users.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { WhatsappModule } from '../whatsapp/whatsapp.module';
-import { PanAuditService } from '../security/pan-audit.service';
 import { LeadsController } from './leads.controller';
 import { LeadsService } from './leads.service';
 
@@ -14,7 +13,6 @@ import { LeadsService } from './leads.service';
   controllers: [LeadsController],
   providers: [
     LeadsService,
-    PanAuditService,
     AdminCrmGuard,
     AdminPanelGuard,
     AdminOnlyGuard,

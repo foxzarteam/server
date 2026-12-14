@@ -33,8 +33,12 @@ export function toPublicErrorMessage(
 
   if (
     /MOBILE_PAN_LIMIT_REACHED/i.test(msg) ||
+    /PHONE_PRODUCT_BLOCKED/i.test(msg) ||
     /already been used for multiple applications/i.test(msg)
   ) {
+    if (/PHONE_PRODUCT_BLOCKED/i.test(msg)) {
+      return 'You already have an application for this product with this mobile number.';
+    }
     return MSG_MOBILE_PAN_LIMIT;
   }
 

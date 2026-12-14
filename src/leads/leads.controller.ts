@@ -14,8 +14,11 @@ import {
   BadRequestException,
   HttpException,
   UseGuards,
+  UseInterceptors,
+  UploadedFiles,
   Req,
 } from '@nestjs/common';
+import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
 import type { AdminActor } from '../common/admin-actor';
 import { isCrmAdminActor } from '../common/admin-actor';
@@ -46,6 +49,13 @@ import {
   CODE_APPROVE_ADMIN_ONLY,
   MSG_APPROVE_ADMIN_ONLY,
 } from '../wallet/wallet-sync';
+import {
+  isPanelApplyFileField,
+  PANEL_APPLY_MAX_FILE_BYTES,
+  PANEL_APPLY_MAX_FILES,
+  type PanelApplyUpload,
+} from './lead-panel-apply';
+import { normalizeStoredCategory } from './lead-present';
 
 @Controller('leads')
 export class LeadsController {
@@ -147,6 +157,103 @@ export class LeadsController {
     const leads = await this.leadsService.getByAgentId(agentId);
     // Masked PAN only (ABCDE****F). Never strip the field — partners need it in view.
     return { success: true, data: leads };
+  }
+
+  /** Multi-step product apply (admin/partner): leads + lead_details.form_data + file_data. */
+  @Post('admin/apply')
+  @UseGuards(AdminPanelGuard)
+  @UseInterceptors(
+    AnyFilesInterceptor({
+      limits: { fileSize: PANEL_APPLY_MAX_FILE_BYTES, files: PANEL_APPLY_MAX_FILES },
+    }),
+  )
+  @HttpCode(HttpStatus.CREATED)
+  async createPanelApply(
+    @UploadedFiles()
+    uploaded: Array<{ fieldname: string; buffer: Buffer; originalname: string; mimetype: string; size: number }> = [],
+    @Body() body: Record<string, string>,
+    @Req() req: Request & { adminActor?: AdminActor },
+  ) {
+    const actor = req.adminActor;
+    const userId = String(actor?.sub ?? '').trim();
+    if (!userId) throw new UnauthorizedException('Unauthorized');
+
+    const category = normalizeStoredCategory(String(body.category ?? ''));
+    if (!category) {
+      return { success: false, message: 'Select a product category.' };
+    }
+
+    const num = (key: string): number | undefined => {
+      const raw = String(body[key] ?? '').trim();
+      if (!raw) return undefined;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : undefined;
+    };
+    const bool = (key: string): boolean | undefined => {
+      const raw = String(body[key] ?? '').trim().toLowerCase();
+      if (raw === 'true' || raw === '1' || raw === 'yes') return true;
+      if (raw === 'false' || raw === '0' || raw === 'no') return false;
+      return undefined;
+    };
+
+    const dto = {
+      pan: String(body.pan ?? '').trim().toUpperCase(),
+      mobileNumber: String(body.mobileNumber ?? '').trim(),
+      fullName: String(body.fullName ?? '').trim(),
+      email: String(body.email ?? '').trim() || undefined,
+      pincode: String(body.pincode ?? '').trim() || undefined,
+      requiredAmount: num('requiredAmount'),
+      category,
+      insType: String(body.insType ?? '').trim() || undefined,
+      netMonthlyIncome: num('netMonthlyIncome'),
+      employmentType: String(body.employmentType ?? '').trim() || undefined,
+      cibilBand: String(body.cibilBand ?? '').trim() || undefined,
+      vehicleCategory: String(body.vehicleCategory ?? '').trim() || undefined,
+      hasExistingEmi: bool('hasExistingEmi'),
+      totalMonthlyEmi: num('totalMonthlyEmi'),
+      creditCardKind: String(body.creditCardKind ?? '').trim() || undefined,
+      fdAmount: num('fdAmount'),
+      carDetails: String(body.carDetails ?? body.car_details ?? '').trim() || undefined,
+      vehicleRc: String(body.vehicleRc ?? body.vehicle_rc ?? '').trim() || undefined,
+      existingCarLoan: bool('existingCarLoan') ?? bool('existing_car_loan'),
+      status: 'pending',
+    } as AdminCreateLeadDto;
+
+    const files: PanelApplyUpload[] = [];
+    for (const file of uploaded ?? []) {
+      const field = String(file.fieldname ?? '').trim();
+      if (!isPanelApplyFileField(field)) continue;
+      files.push({
+        field,
+        buffer: file.buffer,
+        originalname: file.originalname || 'file',
+        mimetype: file.mimetype || 'application/octet-stream',
+        size: file.size,
+      });
+    }
+
+    const result = await this.leadsService.createPanelApplication({
+      dto,
+      body: { ...body },
+      files,
+      actor: {
+        userId,
+        role: String(actor?.role ?? ''),
+        email: String(actor?.email ?? ''),
+      },
+      clientIp: requestClientIp(req),
+    });
+
+    if (!result.ok) {
+      return {
+        success: false,
+        field: result.field,
+        message: result.message,
+        code: result.code,
+      };
+    }
+
+    return { success: true, data: result.lead };
   }
 
   /** Always insert a new lead (admin CRM / partner panel). Does not upsert by mobile. */

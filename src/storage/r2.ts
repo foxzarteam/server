@@ -154,7 +154,16 @@ export async function r2DeleteObject(key: string): Promise<{ ok: true } | { ok: 
   }
 }
 
-/** Delete every object under a prefix, e.g. `kyc/{userId}/`. */
+/** Allowed object-storage prefixes for bulk delete: `kyc/{userId}/` or `leads/{leadId}/`. */
+function isAllowedDeletePrefix(prefix: string): boolean {
+  if (!prefix.endsWith('/') || prefix.includes('..')) return false;
+  if (prefix.startsWith('kyc/') && prefix.length > 4) return true;
+  // Lead apply docs: leads/{uuid}/…
+  if (/^leads\/[0-9a-fA-F-]{8,}\/$/.test(prefix)) return true;
+  return false;
+}
+
+/** Delete every object under a prefix, e.g. `kyc/{userId}/` or `leads/{leadId}/`. */
 export async function r2DeletePrefix(
   prefix: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -168,8 +177,8 @@ export async function r2DeletePrefix(
     };
   }
   const safe = prefix.replace(/^\/+/, '').trim();
-  if (!safe.startsWith('kyc/') || !safe.endsWith('/') || safe.includes('..')) {
-    return { ok: false, error: 'Invalid KYC prefix' };
+  if (!isAllowedDeletePrefix(safe)) {
+    return { ok: false, error: 'Invalid storage delete prefix' };
   }
   try {
     let token: string | undefined;

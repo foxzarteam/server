@@ -12,7 +12,7 @@ export function leadWriteErrorCode(
   message: string | undefined | null,
 ): string | undefined {
   const m = String(message ?? '').toLowerCase();
-  if (isMobilePanLimitText(message) || m.includes('lead_mobile_pan_slots')) {
+  if (isMobilePanLimitText(message)) {
     return CODE_MOBILE_PAN_LIMIT_REACHED;
   }
   return undefined;
@@ -22,7 +22,7 @@ export function mapLeadWriteError(message: string | undefined | null): string {
   const m = String(message ?? '').toLowerCase();
   if (!m) return 'Failed to create lead. Please try again.';
 
-  if (isMobilePanLimitText(message) || m.includes('lead_mobile_pan_slots')) {
+  if (isMobilePanLimitText(message)) {
     return MSG_MOBILE_PAN_LIMIT_REACHED;
   }
 

@@ -3,9 +3,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_CLIENT } from '../config/supabase';
 import {
   TABLE_LEAD_DETAILS,
-  TABLE_LEAD_MOBILE_PAN_SLOTS,
   TABLE_LEADS,
-  TABLE_PAN_ACCESS_AUDIT,
 } from '../common/constants';
 import { resolveIpLocation, resolveIpLocationsBatch } from '../common/ip-geo';
 import { OtpService } from '../otp/otp.service';
@@ -20,7 +18,6 @@ import {
   decryptPan,
   maskPan,
 } from '../security/pan-crypto';
-import { PanAuditService } from '../security/pan-audit.service';
 import { UsersService } from '../users/users.service';
 import { WalletService } from '../wallet/wallet.service';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
@@ -51,10 +48,9 @@ import {
 } from './leads.dto';
 import { leadWriteErrorCode, mapLeadWriteError } from './lead-write-errors';
 import {
-  CODE_MOBILE_PAN_LIMIT_REACHED,
   CODE_PHONE_PRODUCT_BLOCKED,
   LeadRuleError,
-  MSG_MOBILE_PAN_LIMIT_REACHED,
+  MSG_PHONE_PRODUCT_BLOCKED,
   leadRuleField,
 } from './mobile-pan-limit';
 import {
@@ -81,6 +77,14 @@ import {
   pickLeadFormFields,
   stripLeadFormFields,
 } from './lead-form-store';
+import {
+  panelApplyFormExtras,
+  parsePanelApplyPasswords,
+  uploadPanelApplyFiles,
+  type PanelApplyActor,
+  type PanelApplyUpload,
+} from './lead-panel-apply';
+import { r2DeleteObject, r2DeletePrefix } from '../storage/r2';
 import { LEAD_DRAFT_PAN } from './lead-draft';
 import {
   blockingApplicationMessage,
@@ -109,7 +113,6 @@ export class LeadsService {
   constructor(
     @Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient,
     private readonly otpService: OtpService,
-    private readonly panAudit: PanAuditService,
     private readonly usersService: UsersService,
     private readonly walletService: WalletService,
     private readonly servicesService: ServicesService,
@@ -211,6 +214,28 @@ export class LeadsService {
     );
     if (error) {
       console.error('LeadsService.saveFormData', error.message);
+      return false;
+    }
+    return true;
+  }
+
+  /** Replace file_data for a lead and record who uploaded. */
+  private async saveFileData(
+    leadId: string,
+    fileData: Record<string, unknown>,
+    uploadedBy: string,
+  ): Promise<boolean> {
+    const { error } = await this.supabase.from(TABLE_LEAD_DETAILS).upsert(
+      {
+        lead_id: leadId,
+        file_data: fileData,
+        uploaded_by: uploadedBy || null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'lead_id' },
+    );
+    if (error) {
+      console.error('LeadsService.saveFileData', error.message);
       return false;
     }
     return true;
@@ -490,35 +515,6 @@ export class LeadsService {
     return v === true || v === 1 || v === 'true';
   }
 
-  /** Admin/partner CRM create — customer OTP is not required. */
-  private async portalCreatedLeadIds(ids: string[]): Promise<Set<string>> {
-    const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
-    const out = new Set<string>();
-    if (!unique.length) return out;
-
-    await this.mapInChunks(unique, 100, 4, async (chunk) => {
-      const { data, error } = await this.supabase
-        .from(TABLE_PAN_ACCESS_AUDIT)
-        .select('lead_id')
-        .in('lead_id', chunk)
-        .eq('action', 'create')
-        .eq('reason', 'admin_or_api_create');
-
-      if (error) {
-        if (process.env.NODE_ENV !== 'production') {
-          console.error('LeadsService.portalCreatedLeadIds', error.message);
-        }
-        return;
-      }
-
-      for (const row of data ?? []) {
-        const id = String((row as { lead_id?: string }).lead_id ?? '').trim();
-        if (id) out.add(id);
-      }
-    });
-    return out;
-  }
-
   private async withOtpVerified(
     leads: Record<string, unknown>[],
   ): Promise<Record<string, unknown>[]> {
@@ -526,22 +522,14 @@ export class LeadsService {
 
     const unverified = leads.filter((l) => !this.storedOtpVerified(l));
     const mobiles = unverified.map((l) => String(l.mobile_number ?? ''));
-    const unverifiedIds = unverified.map((l) => String(l.id ?? ''));
-
-    const [verifiedAtByMobile, portalIds] = await Promise.all([
-      mobiles.length
-        ? this.otpService.getVerifiedAtByMobiles(mobiles)
-        : Promise.resolve(new Map<string, string[]>()),
-      this.portalCreatedLeadIds(unverifiedIds),
-    ]);
+    const verifiedAtByMobile = mobiles.length
+      ? await this.otpService.getVerifiedAtByMobiles(mobiles)
+      : new Map<string, string[]>();
     // Allow 2 minutes skew so OTP completed just before lead insert still counts.
     const SKEW_MS = 2 * 60 * 1000;
 
     return leads.map((lead) => {
       if (this.storedOtpVerified(lead)) {
-        return { ...lead, otp_verified: true };
-      }
-      if (portalIds.has(String(lead.id ?? '').trim())) {
         return { ...lead, otp_verified: true };
       }
       const mobile = String(lead.mobile_number ?? '').trim();
@@ -567,7 +555,6 @@ export class LeadsService {
    */
   async findBlockingSameCategoryLead(
     mobileNumber: string,
-    _pan: string | null | undefined,
     category?: string | null,
     insType?: string | null,
     ignoreLeadId?: string,
@@ -615,94 +602,8 @@ export class LeadsService {
     };
   }
 
-  private async uniquePanHashesForMobile(mobileNumber: string): Promise<string[]> {
-    const mobile = mobileNumber.trim();
-    const { data, error } = await this.supabase
-      .from(TABLE_LEAD_MOBILE_PAN_SLOTS)
-      .select('pan_hash')
-      .eq('mobile_number', mobile);
-
-    if (!error && Array.isArray(data)) {
-      return [
-        ...new Set(
-          data
-            .map((row) => String((row as { pan_hash?: unknown }).pan_hash ?? '').trim())
-            .filter(Boolean),
-        ),
-      ];
-    }
-
-    if (error && process.env.NODE_ENV !== 'production') {
-      console.error('LeadsService.uniquePanHashesForMobile slots', error.message);
-    }
-
-    const { data: leads, error: leadsError } = await this.leads
-      .select('pan_hash, pan, full_name')
-      .eq('mobile_number', mobile)
-      .eq('is_active', true);
-
-    if (leadsError) {
-      if (process.env.NODE_ENV !== 'production') {
-        console.error('LeadsService.uniquePanHashesForMobile leads', leadsError.message);
-      }
-      return [];
-    }
-
-    const hashes = new Set<string>();
-    for (const row of (leads as Record<string, unknown>[]) || []) {
-      if (isDraftLead(row)) continue;
-      const hash = String(row.pan_hash ?? '').trim();
-      if (hash) {
-        hashes.add(hash);
-        continue;
-      }
-      const pan = normalizePan(String(row.pan ?? ''));
-      if (isValidPanFormat(pan)) hashes.add(hashPan(pan));
-    }
-    return [...hashes];
-  }
-
-  /** Gate 1 — max 4 unique real PAN fingerprints per mobile. Same PAN does not consume another slot. */
-  async checkMobilePanLimit(
-    mobileNumber: string,
-    pan: string,
-  ): Promise<{ allowed: true } | { allowed: false; message: string; code: string }> {
-    const panUpper = normalizePan(pan);
-    if (!isValidPanFormat(panUpper)) {
-      return { allowed: true };
-    }
-    let panHash: string;
-    try {
-      panHash = hashPan(panUpper);
-    } catch (err) {
-      this.logger.error(
-        `hashPan failed mobile=${mobileNumber}`,
-        err instanceof Error ? err.stack : undefined,
-      );
-      return {
-        allowed: false,
-        message: 'Could not verify PAN. Please try again.',
-        code: 'PAN_HASH_FAILED',
-      };
-    }
-
-    const hashes = await this.uniquePanHashesForMobile(mobileNumber);
-    if (hashes.includes(panHash)) {
-      return { allowed: true };
-    }
-    if (hashes.length >= 4) {
-      return {
-        allowed: false,
-        message: MSG_MOBILE_PAN_LIMIT_REACHED,
-        code: CODE_MOBILE_PAN_LIMIT_REACHED,
-      };
-    }
-    return { allowed: true };
-  }
-
   async evaluateApplicationGates(input: {
     mobileNumber: string;
-    pan: string;
     category?: string | null;
     insType?: string | null;
     ignoreLeadId?: string;
@@ -741,7 +642,6 @@ export class LeadsService {
 
     const blocking = await this.findBlockingSameCategoryLead(
       input.mobileNumber,
-      input.pan,
       category,
       ins,
       input.ignoreLeadId,
@@ -1019,7 +919,6 @@ export class LeadsService {
 
     const gates = await this.evaluateApplicationGates({
       mobileNumber: mobile,
-      pan: panUpper,
       category,
       insType: ins,
       ignoreLeadId:
@@ -1154,12 +1053,6 @@ export class LeadsService {
           };
         }
         this.scheduleIpLocationFill(String(byMobile.id), meta?.clientIp);
-        void this.panAudit.record({
-          leadId: String(byMobile.id),
-          action: 'update',
-          reason: 'public_apply_upgrade_draft',
-          metadata: { pan_masked: panFields.pan },
-        });
         this.notifyPublicApply(updated, mobile, dto.fullName.trim());
         return { ok: true, lead: updated };
       } catch (err) {
@@ -1178,12 +1071,6 @@ export class LeadsService {
     const lead = data;
     if (lead.id) {
       this.scheduleIpLocationFill(String(lead.id), meta?.clientIp);
-      void this.panAudit.record({
-        leadId: String(lead.id),
-        action: 'create',
-        reason: 'public_apply',
-        metadata: { pan_masked: panFields.pan },
-      });
     }
     this.notifyPublicApply(lead, mobile, dto.fullName.trim());
     return { ok: true, lead: this.safeLead({ ...lead, otp_verified: true })! };
@@ -1284,7 +1171,6 @@ export class LeadsService {
 
     const gates = await this.evaluateApplicationGates({
       mobileNumber: dto.mobileNumber,
-      pan: panUpper,
       category,
       insType: category === 'insurance' ? dto.insType ?? null : null,
     });
@@ -1292,7 +1178,7 @@ export class LeadsService {
       return {
         ok: false,
         field: 'mobileNumber',
-        message: gates.message || MSG_MOBILE_PAN_LIMIT_REACHED,
+        message: gates.message || MSG_PHONE_PRODUCT_BLOCKED,
         code: gates.code,
       };
     }
@@ -1300,7 +1186,10 @@ export class LeadsService {
     return { ok: true };
   }
 
-  async create(dto: CreateLeadDto, meta?: { clientIp?: string | null; agentId?: string | null }): Promise<Record<string, unknown> | null> {
+  async create(
+    dto: CreateLeadDto,
+    meta?: { clientIp?: string | null; agentId?: string | null; skipEligibility?: boolean },
+  ): Promise<Record<string, unknown> | null> {
     const panUpper = normalizePan(dto.pan);
     if (!isValidPanFormat(panUpper)) {
       return null;
@@ -1314,9 +1203,16 @@ export class LeadsService {
       dto.hasExistingEmi = false;
       dto.totalMonthlyEmi = 0;
     }
-    const portalLoan = this.readPortalLoan(dto);
-    if (!portalLoan.ok) {
-      throw new LeadRuleError(portalLoan.message, portalLoan.code);
+    if (meta?.skipEligibility) {
+      const empErr = personalLoanEmploymentError(dto);
+      if (empErr) {
+        throw new LeadRuleError(empErr);
+      }
+    } else {
+      const portalLoan = this.readPortalLoan(dto);
+      if (!portalLoan.ok) {
+        throw new LeadRuleError(portalLoan.message, portalLoan.code);
+      }
     }
 
     const nameErr = leadFullNameError(dto.fullName);
@@ -1324,13 +1220,12 @@ export class LeadsService {
 
     const gates = await this.evaluateApplicationGates({
       mobileNumber: dto.mobileNumber,
-      pan: panUpper,
       category,
       insType: dto.insType,
     });
     if (!gates.allowed) {
       throw new LeadRuleError(
-        gates.message || MSG_MOBILE_PAN_LIMIT_REACHED,
+        gates.message || MSG_PHONE_PRODUCT_BLOCKED,
         gates.code,
       );
     }
@@ -1407,17 +1302,145 @@ export class LeadsService {
     }
 
     this.scheduleIpLocationFill(data.id != null ? String(data.id) : null, meta?.clientIp);
-
-    if (data.id) {
-      await this.panAudit.record({
-        leadId: String(data.id),
-        action: 'create',
-        reason: 'admin_or_api_create',
-        metadata: { pan_masked: panFields.pan },
-      });
-    }
     this.notifyApplicationWhatsapp(data, dto.mobileNumber, dto.fullName);
     return this.safeLead({ ...data, otp_verified: true });
+  }
+
+  /**
+   * Admin/partner multi-step product apply: lead row + form_data extras + file_data (R2).
+   * Business applications with yearly turnover skip FOIR (turnover is the income signal).
+   */
+  async createPanelApplication(opts: {
+    dto: AdminCreateLeadDto;
+    body: Record<string, unknown>;
+    files: PanelApplyUpload[];
+    actor: PanelApplyActor;
+    clientIp?: string | null;
+  }): Promise<
+    | { ok: true; lead: Record<string, unknown> }
+    | { ok: false; message: string; field?: string; code?: string }
+  > {
+    const category = normalizeStoredCategory(opts.dto.category || 'personal_loan');
+    const isAgent = String(opts.actor.role ?? '').toLowerCase() === 'agent';
+    const skipEligibility =
+      category === 'business_loan' && Boolean(String(opts.body.yearly_turnover ?? '').trim());
+
+    if (!String(opts.dto.pan ?? '').trim() && (category === 'credit_card' || category === 'insurance')) {
+      opts.dto.pan = fdCreditPlaceholderPan(opts.dto.mobileNumber);
+    }
+
+    if (skipEligibility) {
+      const income = Number(opts.dto.netMonthlyIncome);
+      if (!Number.isFinite(income) || income < 1) {
+        opts.dto.netMonthlyIncome = 50_000;
+      }
+      if (!opts.dto.employmentType) opts.dto.employmentType = 'self_employed';
+    }
+
+    if (category === 'loan_against_car' || category === 'balance_transfer_topup') {
+      const amount = opts.dto.requiredAmount;
+      if (category === 'loan_against_car') {
+        const bounds = await this.servicesService.amountBoundsBySlug('loan-against-car');
+        const amtErr = personalLoanAmountError(amount ?? null, effectiveLoanAmountBounds(category, bounds));
+        if (amtErr) return { ok: false, field: 'requiredAmount', message: amtErr };
+      }
+    }
+
+    const ready = await this.validateAdminCreate(opts.dto);
+    if (!ready.ok) {
+      if (!(skipEligibility && ready.code === 'LOAN_NOT_ELIGIBLE')) {
+        return {
+          ok: false,
+          field: ready.field,
+          message: ready.message,
+          code: ready.code,
+        };
+      }
+    }
+
+    let created: Record<string, unknown> | null;
+    try {
+      created = await this.create(
+        {
+          pan: opts.dto.pan,
+          mobileNumber: opts.dto.mobileNumber,
+          fullName: opts.dto.fullName,
+          email: opts.dto.email,
+          pincode: opts.dto.pincode,
+          requiredAmount: opts.dto.requiredAmount,
+          category: opts.dto.category,
+          loanAmt: opts.dto.loanAmt,
+          insType: opts.dto.insType,
+          netMonthlyIncome: opts.dto.netMonthlyIncome,
+          employmentType: opts.dto.employmentType,
+          cibilBand: opts.dto.cibilBand,
+          vehicleCategory: opts.dto.vehicleCategory,
+          hasExistingEmi: opts.dto.hasExistingEmi,
+          totalMonthlyEmi: opts.dto.totalMonthlyEmi,
+          creditCardKind: opts.dto.creditCardKind,
+          fdAmount: opts.dto.fdAmount,
+          carDetails: opts.dto.carDetails,
+          vehicleRc: opts.dto.vehicleRc,
+          existingCarLoan: opts.dto.existingCarLoan,
+          consentAccepted: true,
+        } as CreateLeadDto,
+        {
+          clientIp: opts.clientIp,
+          agentId: isAgent ? opts.actor.userId : undefined,
+          skipEligibility,
+        },
+      );
+    } catch (err) {
+      if (err instanceof LeadRuleError) {
+        return {
+          ok: false,
+          field: leadRuleField(err),
+          message: err.message,
+          code: err.code,
+        };
+      }
+      throw err;
+    }
+
+    if (!created?.id) {
+      return { ok: false, message: 'Failed to create lead. Check PAN / mobile and try again.' };
+    }
+
+    const leadId = String(created.id);
+    const extras = panelApplyFormExtras(opts.body);
+    if (!(await this.saveFormData(leadId, extras))) {
+      return { ok: false, message: 'Lead saved, but extra form details could not be stored.' };
+    }
+
+    if (opts.files.length) {
+      const uploaded = await uploadPanelApplyFiles({
+        leadId,
+        files: opts.files,
+        passwords: parsePanelApplyPasswords(opts.body),
+        actor: opts.actor,
+      });
+      if (!uploaded.ok) return { ok: false, message: uploaded.error };
+      if (!(await this.saveFileData(leadId, uploaded.fileData, opts.actor.userId))) {
+        return { ok: false, message: 'Lead saved, but document metadata could not be stored.' };
+      }
+    } else if (opts.actor.userId) {
+      // Still record who submitted the panel form when there are no files (credit card).
+      const { error } = await this.supabase
+        .from(TABLE_LEAD_DETAILS)
+        .upsert(
+          {
+            lead_id: leadId,
+            uploaded_by: opts.actor.userId,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'lead_id' },
+        );
+      if (error) {
+        console.error('LeadsService.createPanelApplication uploaded_by', error.message);
+      }
+    }
+
+    return { ok: true, lead: { ...created, otp_verified: true } };
   }
 
   /** Partner app / panel: always pending, always attributed to this agent. */
@@ -1442,7 +1465,6 @@ export class LeadsService {
     const insType = category === 'insurance' ? dto.insType ?? null : null;
     const gates = await this.evaluateApplicationGates({
       mobileNumber: dto.mobileNumber,
-      pan: dto.pan,
       category,
       insType,
     });
@@ -1450,7 +1472,7 @@ export class LeadsService {
       return {
         ok: false,
         field: 'mobileNumber',
-        message: gates.message || MSG_MOBILE_PAN_LIMIT_REACHED,
+        message: gates.message || MSG_PHONE_PRODUCT_BLOCKED,
         code: gates.code,
       };
     }
@@ -1613,12 +1635,8 @@ export class LeadsService {
     return rows;
   }
 
-  /**
-   * Admin Excel export. Decrypts PAN for the file only.
-   * Each decrypted PAN is audited. Plaintext is never logged.
-   * If the audit insert fails, nothing is returned.
-   */
-  async exportAllForAdmin(actor: {
+  /** Admin Excel export. Decrypts PAN for the file only. Plaintext is never logged. */
+  async exportAllForAdmin(_actor?: {
     adminId?: string;
     adminEmail?: string;
     adminRole?: string;
@@ -1633,74 +1651,32 @@ export class LeadsService {
     const withPartner = await this.enrichWithPartnerSource(withGeo);
     const withForm = await this.overlayFormRows(withPartner);
 
-    const audits: Array<{
-      leadId: string;
-      action: 'reveal' | 'decrypt_failed';
-      panMasked?: string;
-    }> = [];
     const rows: Record<string, unknown>[] = [];
-
     for (const row of withForm) {
-      const revealed = this.plainPanForExport(row);
-      const leadId = String(row.id ?? '').trim();
-      if (revealed.audit) {
-        if (!leadId) {
-          revealed.pan = '';
-        } else {
-          audits.push({
-            leadId,
-            action: revealed.audit,
-            panMasked: revealed.pan ? maskPan(revealed.pan) : undefined,
-          });
-        }
-      }
       const safe = toSafeLeadRow(row);
-      safe.pan = revealed.pan;
+      safe.pan = this.plainPanForExport(row);
       rows.push(safe);
-    }
-
-    const audited = await this.panAudit.recordMany(
-      audits.map((entry) => ({
-        leadId: entry.leadId,
-        action: entry.action,
-        adminId: actor.adminId,
-        adminEmail: actor.adminEmail,
-        adminRole: actor.adminRole,
-        ipAddress: actor.ipAddress,
-        userAgent: actor.userAgent,
-        reason: 'admin_excel_export',
-        metadata: {
-          bulk: true,
-          ...(entry.panMasked ? { pan_masked: entry.panMasked } : {}),
-        },
-      })),
-    );
-    if (!audited) {
-      return { ok: false, message: 'Audit logging failed; export stopped' };
     }
 
     return { ok: true, rows };
   }
 
   /** Full PAN for export. Draft / masked-only rows stay blank. */
-  private plainPanForExport(row: Record<string, unknown>): {
-    pan: string;
-    audit: 'reveal' | 'decrypt_failed' | null;
-  } {
-    if (isDraftLead(row)) return { pan: '', audit: null };
+  private plainPanForExport(row: Record<string, unknown>): string {
+    if (isDraftLead(row)) return '';
     const encrypted = row.pan_encrypted != null ? String(row.pan_encrypted).trim() : '';
     if (encrypted) {
       try {
-        return { pan: decryptPan(encrypted), audit: 'reveal' };
+        return decryptPan(encrypted);
       } catch {
-        return { pan: '', audit: 'decrypt_failed' };
+        return '';
       }
     }
     const legacy = normalizePan(String(row.pan ?? ''));
     if (isValidPanFormat(legacy) && legacy !== LEAD_DRAFT_PAN) {
-      return { pan: legacy, audit: 'reveal' };
+      return legacy;
     }
-    return { pan: '', audit: null };
+    return '';
   }
 
   /** Attach partner name / Direct for admin CRM view. */
@@ -2019,13 +1995,9 @@ export class LeadsService {
       throw new LeadRuleError(MSG_LOAN_AMOUNT_REQUIRED, CODE_LOAN_AMOUNT_REQUIRED);
     }
 
-    let panChanged = false;
-    let panMasked: string | null = null;
     if (dto.pan != null && String(dto.pan).trim() !== '') {
       // Masked value means "leave PAN unchanged" (admin edit form).
-      if (isMaskedPan(String(dto.pan))) {
-        // skip
-      } else {
+      if (!isMaskedPan(String(dto.pan))) {
         const panUpper = normalizePan(dto.pan);
         if (!isValidPanFormat(panUpper)) return null;
         const category = normalizeStoredCategory(
@@ -2041,7 +2013,6 @@ export class LeadsService {
         );
         const other = await this.findBlockingSameCategoryLead(
           String(existing['mobile_number'] ?? ''),
-          panUpper,
           category,
           ins,
           id,
@@ -2050,10 +2021,7 @@ export class LeadsService {
           return null;
         }
         try {
-          const fields = panStorageFields(panUpper);
-          Object.assign(payload, fields);
-          panChanged = true;
-          panMasked = fields.pan;
+          Object.assign(payload, panStorageFields(panUpper));
         } catch {
           return null;
         }
@@ -2080,15 +2048,6 @@ export class LeadsService {
 
     if (dto.clientIp) {
       this.scheduleIpLocationFill(id, dto.clientIp);
-    }
-
-    if (panChanged && data.id) {
-      await this.panAudit.record({
-        leadId: String(data.id),
-        action: 'update',
-        reason: 'pan_rotated',
-        metadata: { pan_masked: panMasked },
-      });
     }
 
     const fromStatus = String(existing.status ?? '').trim();
@@ -2143,13 +2102,10 @@ export class LeadsService {
     return this.safeLead(data);
   }
 
-  /**
-   * Decrypt PAN for authorized admin reveal. Always audited.
-   * Never logs the plaintext value.
-   */
+  /** Decrypt PAN for authorized admin reveal. Never logs the plaintext value. */
   async revealPan(
     id: string,
-    actor: {
+    _actor?: {
       adminId?: string;
       adminEmail?: string;
       adminRole?: string;
@@ -2171,16 +2127,6 @@ export class LeadsService {
       try {
         plain = decryptPan(encrypted);
       } catch {
-        await this.panAudit.record({
-          leadId: id,
-          action: 'decrypt_failed',
-          adminId: actor.adminId,
-          adminEmail: actor.adminEmail,
-          adminRole: actor.adminRole,
-          ipAddress: actor.ipAddress,
-          userAgent: actor.userAgent,
-          reason: actor.reason ?? 'admin_reveal',
-        });
         return { ok: false, message: 'Unable to decrypt PAN' };
       }
     } else {
@@ -2196,21 +2142,6 @@ export class LeadsService {
       } catch {
         // still allow reveal of legacy value
       }
-    }
-
-    const audited = await this.panAudit.record({
-      leadId: id,
-      action: 'reveal',
-      adminId: actor.adminId,
-      adminEmail: actor.adminEmail,
-      adminRole: actor.adminRole,
-      ipAddress: actor.ipAddress,
-      userAgent: actor.userAgent,
-      reason: actor.reason ?? 'admin_reveal',
-      metadata: { pan_masked: maskPan(plain) },
-    });
-    if (!audited) {
-      return { ok: false, message: 'Audit logging failed; PAN not revealed' };
     }
 
     return { ok: true, pan: plain, masked: maskPan(plain) };
@@ -2246,9 +2177,8 @@ export class LeadsService {
     if (!existing) return false;
     const leadId = id.trim();
     const mobile = String(existing.mobile_number ?? '').trim();
-    const panHash = String(existing.pan_hash ?? '').trim();
 
-    await this.deletePanAuditForLead(leadId);
+    await this.deleteLeadStorageFiles(leadId);
     const detailsDeleted = await this.deleteLeadDetails(leadId);
     if (!detailsDeleted) return false;
 
@@ -2262,7 +2192,7 @@ export class LeadsService {
     const ok = Array.isArray(data) && data.length > 0;
     if (!ok) return false;
 
-    await this.purgeClientSideData(mobile, panHash);
+    await this.purgeClientSideData(mobile);
 
     if (isApprovedLeadStatus(existing.status)) {
       try {
@@ -2278,6 +2208,47 @@ export class LeadsService {
     return true;
   }
 
+  /** Remove panel-apply documents from R2 before lead_details is dropped. */
+  private async deleteLeadStorageFiles(leadId: string): Promise<void> {
+    const id = leadId.trim();
+    if (!id) return;
+
+    const prefixResult = await r2DeletePrefix(`leads/${id}/`);
+    if (!prefixResult.ok && process.env.NODE_ENV !== 'production') {
+      console.error('LeadsService.deleteLeadStorageFiles prefix', prefixResult.error);
+    }
+
+    const { data, error } = await this.supabase
+      .from(TABLE_LEAD_DETAILS)
+      .select('file_data')
+      .eq('lead_id', id)
+      .maybeSingle();
+    if (error) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.error('LeadsService.deleteLeadStorageFiles lookup', error.message);
+      }
+      return;
+    }
+
+    const fileData = data?.file_data;
+    if (!fileData || typeof fileData !== 'object' || Array.isArray(fileData)) return;
+    const files = (fileData as { files?: unknown }).files;
+    if (!files || typeof files !== 'object' || Array.isArray(files)) return;
+
+    for (const list of Object.values(files as Record<string, unknown>)) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const key = String((item as { key?: unknown }).key ?? '').trim();
+        if (!key.startsWith(`leads/${id}/`)) continue;
+        const removed = await r2DeleteObject(key);
+        if (!removed.ok && process.env.NODE_ENV !== 'production') {
+          console.error('LeadsService.deleteLeadStorageFiles object', removed.error);
+        }
+      }
+    }
+  }
+
   private async deleteLeadDetails(leadId: string): Promise<boolean> {
     const { error } = await this.supabase.from(TABLE_LEAD_DETAILS).delete().eq('lead_id', leadId);
     if (error) {
@@ -2287,50 +2258,12 @@ export class LeadsService {
     return true;
   }
 
-  private async deletePanAuditForLead(leadId: string): Promise<void> {
-    const { error } = await this.supabase.from(TABLE_PAN_ACCESS_AUDIT).delete().eq('lead_id', leadId);
-    if (error) console.error('LeadsService.deletePanAuditForLead', error.message);
-  }
-
   /**
-   * After a lead row is gone: OTP sessions always, PAN slots if unused / last lead.
+   * After a lead row is gone: clear OTP sessions for that mobile.
    * Never deletes wp_enquiries — that is WhatsApp inbox delete only.
    */
-  private async purgeClientSideData(mobile: string, panHash: string): Promise<void> {
+  private async purgeClientSideData(mobile: string): Promise<void> {
     if (!/^[6-9]\d{9}$/.test(mobile)) return;
     await this.otpService.deleteSessionsForMobile(mobile);
-
-    const { count, error } = await this.leads
-      .select('id', { count: 'exact', head: true })
-      .eq('mobile_number', mobile);
-    if (error) {
-      console.error('LeadsService.purgeClientSideData count', error.message);
-      return;
-    }
-    if ((count ?? 0) === 0) {
-      const { error: slotErr } = await this.supabase
-        .from(TABLE_LEAD_MOBILE_PAN_SLOTS)
-        .delete()
-        .eq('mobile_number', mobile);
-      if (slotErr) console.error('LeadsService.purgeClientSideData slots', slotErr.message);
-      return;
-    }
-    if (!panHash) return;
-    const { data: still, error: stillErr } = await this.leads
-      .select('id')
-      .eq('mobile_number', mobile)
-      .eq('pan_hash', panHash)
-      .limit(1);
-    if (stillErr) {
-      console.error('LeadsService.purgeClientSideData pan', stillErr.message);
-      return;
-    }
-    if (Array.isArray(still) && still.length > 0) return;
-    const { error: dropErr } = await this.supabase
-      .from(TABLE_LEAD_MOBILE_PAN_SLOTS)
-      .delete()
-      .eq('mobile_number', mobile)
-      .eq('pan_hash', panHash);
-    if (dropErr) console.error('LeadsService.purgeClientSideData drop slot', dropErr.message);
   }
 }
