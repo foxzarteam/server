@@ -36,6 +36,9 @@ export const MSG_CIBIL_BELOW_680 =
 export const MSG_CIBIL_BELOW_650 = MSG_CIBIL_BELOW_680;
 export const MSG_SALARY_CASH =
   'Sorry, you are not eligible for this loan. Salary credited in cash or by cheque does not meet the current criteria. Please apply if your salary is credited to a bank account.';
+/** Partner / admin apply forms — short field error, not customer copy. */
+export const MSG_SALARY_CASH_PANEL =
+  'Cash or by cheque does not meet the current criteria.';
 
 export function isVehicleLoanCategory(category?: string | null): boolean {
   const value = String(category ?? '')
