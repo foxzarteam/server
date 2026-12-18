@@ -138,12 +138,12 @@ export class LeadsController {
 
     const resolved = await this.leadsService.resolvePublicPanelActor(body.referralCode);
     if (!resolved.ok) {
-      return { success: false, message: resolved.message };
+      throw new BadRequestException(resolved.message);
     }
 
     const category = normalizeStoredCategory(String(body.category ?? ''));
     if (!category) {
-      return { success: false, message: 'Select a product category.' };
+      throw new BadRequestException('Select a product category.');
     }
 
     const num = (key: string): number | undefined => {
@@ -208,12 +208,7 @@ export class LeadsController {
     });
 
     if (!result.ok) {
-      return {
-        success: false,
-        field: result.field,
-        message: result.message,
-        code: result.code,
-      };
+      this.throwLeadWriteFailure(result.message || 'Failed to create lead', result.code);
     }
 
     return { success: true, data: sanitizePublicLead(result.lead) };

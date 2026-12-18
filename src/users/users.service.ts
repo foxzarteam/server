@@ -186,6 +186,20 @@ export class UsersService {
     return id || null;
   }
 
+  /** Active partner only — used for public share apply attribution. */
+  async getActiveIdByReferralCode(code: string | undefined): Promise<string | null> {
+    const c = String(code ?? '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6,12}$/.test(c)) return null;
+    const { data, error } = await this.users
+      .select('id, is_active')
+      .eq('referral_code', c)
+      .maybeSingle();
+    if (error || !data) return null;
+    if ((data as { is_active?: boolean }).is_active === false) return null;
+    const id = String((data as { id?: string }).id ?? '').trim();
+    return id || null;
+  }
+
   /** Public landing only — registered display name for a partner referral code. */
   async getPublicPartnerByReferralCode(
     code: string | undefined,

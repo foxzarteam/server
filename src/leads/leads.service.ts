@@ -1377,9 +1377,9 @@ export class LeadsService {
     if (code === 'AZADMIN') {
       return { ok: true, actor: { userId: 'public', role: 'public' }, referralCode: code };
     }
-    const agentId = await this.usersService.getIdByReferralCode(code);
+    const agentId = await this.usersService.getActiveIdByReferralCode(code);
     if (!agentId) {
-      return { ok: false, message: 'Invalid partner link.' };
+      return { ok: false, message: 'Invalid or inactive partner link.' };
     }
     return { ok: true, actor: { userId: agentId, role: 'agent' }, referralCode: code };
   }
@@ -1472,7 +1472,8 @@ export class LeadsService {
           skipEligibility,
           preValidated: true,
           panelFormExtras: extras,
-          skipWhatsapp: true,
+          // Panel CRM apply stays quiet; public partner-web apply notifies like normal apply.
+          skipWhatsapp: String(opts.body.apply_channel ?? '').trim().toLowerCase() !== 'partner_web',
         },
       );
     } catch (err) {
