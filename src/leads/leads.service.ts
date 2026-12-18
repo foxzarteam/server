@@ -2099,6 +2099,34 @@ export class LeadsService {
     if (dto.otpVerified === true) payload.otp_verified = true;
     if (dto.consentAccepted === true) payload.consent_accepted = true;
 
+    const setFormStr = (key: string, value: string | null | undefined) => {
+      if (value === undefined) return;
+      const trimmed = value == null ? '' : String(value).trim();
+      payload[key] = trimmed || null;
+    };
+    setFormStr('dob', dto.dob);
+    setFormStr('home_address', dto.homeAddress);
+    setFormStr('city', dto.city);
+    setFormStr('state', dto.state);
+    setFormStr('house_type', dto.houseType);
+    setFormStr('company_name', dto.companyName);
+    setFormStr('company_address', dto.companyAddress);
+    setFormStr('work_city', dto.workCity);
+    setFormStr('work_pincode', dto.workPincode);
+    setFormStr('work_state', dto.workState);
+    setFormStr('business_registration', dto.businessRegistration);
+    setFormStr('yearly_turnover', dto.yearlyTurnover);
+    setFormStr('business_vintage', dto.businessVintage);
+    setFormStr('business_type', dto.businessType);
+    setFormStr('business_place', dto.businessPlace);
+    setFormStr('loan_purpose', dto.loanPurpose);
+    setFormStr('transfer_mode', dto.transferMode);
+    setFormStr('car_ownership', dto.carOwnership);
+    setFormStr('car_year', dto.carYear);
+    setFormStr('pending_car_loan', dto.pendingCarLoan);
+    setFormStr('property_pincode', dto.propertyPincode);
+    setFormStr('other_bank', dto.otherBank);
+
     const nextStatus = String(payload.status ?? existing.status ?? '').trim();
     const nextAgent = String(payload.agent_id ?? existing.agent_id ?? '').trim();
     const nextCategory = normalizeStoredCategory(

@@ -531,6 +531,117 @@ export class UpdateLeadDto {
   @IsOptional()
   @IsBoolean()
   consentAccepted?: boolean;
+
+  /** Panel multi-step edit extras → lead_details.form_data */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  dob?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  homeAddress?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  city?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  state?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  houseType?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  companyName?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  companyAddress?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  workCity?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  workPincode?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  workState?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  businessRegistration?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  yearlyTurnover?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  businessVintage?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  businessType?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  businessPlace?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  loanPurpose?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  transferMode?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  carOwnership?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  carYear?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  pendingCarLoan?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  propertyPincode?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  otherBank?: string | null;
 }
 
 /** Admin CRM — create lead with optional status/notes. */
