@@ -1305,6 +1305,11 @@ export class LeadsService {
       const agentId = await this.usersService.getIdByReferralCode(dto.referralCode);
       if (agentId) payload.agent_id = agentId;
     }
+    const refCode = String(dto.referralCode ?? '').trim().toUpperCase();
+    if (!payload.agent_id && refCode === 'AZADMIN') {
+      payload.apply_source = 'admin_share';
+      payload.apply_ref = 'AZADMIN';
+    }
     Object.assign(payload, this.ipFields(meta?.clientIp));
 
     if (isStoredLoanCategory(category)) {
@@ -1360,6 +1365,25 @@ export class LeadsService {
     return this.safeLead({ ...data, otp_verified: true });
   }
 
+  /** Resolve partner/admin share code for public multistep apply (no panel login). */
+  async resolvePublicPanelActor(referralCode: string | undefined): Promise<
+    | { ok: true; actor: PanelApplyActor; referralCode: string }
+    | { ok: false; message: string }
+  > {
+    const code = String(referralCode ?? '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6,12}$/.test(code)) {
+      return { ok: false, message: 'Open this form from a partner share link.' };
+    }
+    if (code === 'AZADMIN') {
+      return { ok: true, actor: { userId: 'public', role: 'public' }, referralCode: code };
+    }
+    const agentId = await this.usersService.getIdByReferralCode(code);
+    if (!agentId) {
+      return { ok: false, message: 'Invalid partner link.' };
+    }
+    return { ok: true, actor: { userId: agentId, role: 'agent' }, referralCode: code };
+  }
+
   /**
    * Admin/partner multi-step product apply: lead row + form_data extras + file_data (R2).
    * Business applications with yearly turnover skip salary-floor checks (turnover is the income signal).
@@ -1413,6 +1437,7 @@ export class LeadsService {
     }
 
     const extras = panelApplyFormExtras(opts.body);
+    const referralCode = String(opts.body.referralCode ?? '').trim() || undefined;
 
     let created: Record<string, unknown> | null;
     try {
@@ -1439,6 +1464,7 @@ export class LeadsService {
           vehicleRc: opts.dto.vehicleRc,
           existingCarLoan: opts.dto.existingCarLoan,
           consentAccepted: true,
+          referralCode,
         } as CreateLeadDto,
         {
           clientIp: opts.clientIp,

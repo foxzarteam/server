@@ -110,6 +110,115 @@ export class LeadsController {
     return { success: true, data: sanitizePublicLead(result.lead) };
   }
 
+  /**
+   * Public multistep apply from partner share pages (`/r/CODE` → `/apply/:slug`).
+   * Same document pack as panel apply; attribution via referralCode only (no panel login).
+   */
+  @Post('panel-apply')
+  @UseInterceptors(
+    AnyFilesInterceptor({
+      limits: { fileSize: PANEL_APPLY_MAX_FILE_BYTES, files: PANEL_APPLY_MAX_FILES },
+    }),
+  )
+  @HttpCode(HttpStatus.CREATED)
+  async createPublicPanelApply(
+    @UploadedFiles()
+    uploaded: Array<{ fieldname: string; buffer: Buffer; originalname: string; mimetype: string; size: number }> = [],
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+  ) {
+    const mobile = String(body.mobileNumber ?? '').trim();
+    const limitIp = requestRateLimitIp(req) || 'unknown';
+    if (
+      (mobile && !allowRateLimitedAction(`lead-panel-apply:${mobile}`, 6, 60_000)) ||
+      !allowRateLimitedAction(`lead-panel-apply-ip:${limitIp}`, 12, 60_000)
+    ) {
+      throw new BadRequestException('Too many applications. Please try again in a minute.');
+    }
+
+    const resolved = await this.leadsService.resolvePublicPanelActor(body.referralCode);
+    if (!resolved.ok) {
+      return { success: false, message: resolved.message };
+    }
+
+    const category = normalizeStoredCategory(String(body.category ?? ''));
+    if (!category) {
+      return { success: false, message: 'Select a product category.' };
+    }
+
+    const num = (key: string): number | undefined => {
+      const raw = String(body[key] ?? '').trim();
+      if (!raw) return undefined;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : undefined;
+    };
+    const bool = (key: string): boolean | undefined => {
+      const raw = String(body[key] ?? '').trim().toLowerCase();
+      if (raw === 'true' || raw === '1' || raw === 'yes') return true;
+      if (raw === 'false' || raw === '0' || raw === 'no') return false;
+      return undefined;
+    };
+
+    const dto = {
+      pan: String(body.pan ?? '').trim().toUpperCase(),
+      mobileNumber: String(body.mobileNumber ?? '').trim(),
+      fullName: String(body.fullName ?? '').trim(),
+      email: String(body.email ?? '').trim() || undefined,
+      pincode: String(body.pincode ?? '').trim() || undefined,
+      requiredAmount: num('requiredAmount'),
+      category,
+      insType: String(body.insType ?? '').trim() || undefined,
+      netMonthlyIncome: num('netMonthlyIncome'),
+      employmentType: String(body.employmentType ?? '').trim() || undefined,
+      cibilBand: String(body.cibilBand ?? '').trim() || undefined,
+      vehicleCategory: String(body.vehicleCategory ?? '').trim() || undefined,
+      hasExistingEmi: bool('hasExistingEmi'),
+      totalMonthlyEmi: num('totalMonthlyEmi'),
+      creditCardKind: String(body.creditCardKind ?? '').trim() || undefined,
+      fdAmount: num('fdAmount'),
+      carDetails: String(body.carDetails ?? body.car_details ?? '').trim() || undefined,
+      vehicleRc: String(body.vehicleRc ?? body.vehicle_rc ?? '').trim() || undefined,
+      existingCarLoan: bool('existingCarLoan') ?? bool('existing_car_loan'),
+      status: 'pending',
+    } as AdminCreateLeadDto;
+
+    const files: PanelApplyUpload[] = [];
+    for (const file of uploaded ?? []) {
+      const field = String(file.fieldname ?? '').trim();
+      if (!isPanelApplyFileField(field)) continue;
+      files.push({
+        field,
+        buffer: file.buffer,
+        originalname: file.originalname || 'file',
+        mimetype: file.mimetype || 'application/octet-stream',
+        size: file.size,
+      });
+    }
+
+    const result = await this.leadsService.createPanelApplication({
+      dto,
+      body: {
+        ...body,
+        referralCode: resolved.referralCode,
+        apply_channel: 'partner_web',
+      },
+      files,
+      actor: resolved.actor,
+      clientIp: attributionClientIp(req, body.clientIp),
+    });
+
+    if (!result.ok) {
+      return {
+        success: false,
+        field: result.field,
+        message: result.message,
+        code: result.code,
+      };
+    }
+
+    return { success: true, data: sanitizePublicLead(result.lead) };
+  }
+
   @Get('admin/all')
   @UseGuards(AdminCrmGuard)
   @HttpCode(HttpStatus.OK)

@@ -74,7 +74,10 @@ function safeFileName(raw: string): string {
 
 /** Extra apply answers stored in lead_details.form_data (not lead identity columns). */
 export function panelApplyFormExtras(body: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = { apply_source: 'panel_apply' };
+  const channel = String(body.apply_channel ?? '').trim().toLowerCase();
+  const out: Record<string, unknown> = {
+    apply_source: channel === 'partner_web' ? 'partner_web_apply' : 'panel_apply',
+  };
   const copyString = (key: string, max = 500) => {
     const value = String(body[key] ?? '').trim();
     if (value) out[key] = value.slice(0, max);
