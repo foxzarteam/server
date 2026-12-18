@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_CLIENT } from '../config/supabase';
 import {
@@ -78,12 +78,14 @@ import {
   stripLeadFormFields,
 } from './lead-form-store';
 import {
+  mergePanelApplyFileData,
   panelApplyFormExtras,
   parsePanelApplyPasswords,
   presentPanelApplyDocuments,
   resolvePanelApplyFileEntry,
   uploadPanelApplyFiles,
   type PanelApplyActor,
+  type PanelApplyDocumentMeta,
   type PanelApplyUpload,
 } from './lead-panel-apply';
 import { r2DeleteObject, r2DeletePrefix, r2GetObject } from '../storage/r2';
@@ -1828,6 +1830,66 @@ export class LeadsService {
     };
   }
 
+  /** Upload/replace panel-apply docs; merge into existing file_data (do not wipe other fields). */
+  async replaceLeadDocuments(opts: {
+    leadId: string;
+    files: PanelApplyUpload[];
+    body: Record<string, unknown>;
+    actor: PanelApplyActor;
+  }): Promise<
+    | { ok: true; documents: PanelApplyDocumentMeta[] }
+    | { ok: false; status: 400 | 403 | 404; message: string }
+  > {
+    const leadId = opts.leadId.trim();
+    if (!leadId) return { ok: false, status: 404, message: 'Lead not found' };
+
+    const { data: lead, error: leadError } = await this.leads
+      .select('id, agent_id, is_active')
+      .eq('id', leadId)
+      .maybeSingle();
+    if (leadError || !lead || lead.is_active === false) {
+      return { ok: false, status: 404, message: 'Lead not found' };
+    }
+
+    const role = String(opts.actor.role ?? '').toLowerCase();
+    if (role === 'agent') {
+      if (String(lead.agent_id ?? '').trim() !== opts.actor.userId.trim()) {
+        return { ok: false, status: 403, message: 'Not allowed' };
+      }
+    } else if (role !== 'admin' && role !== 'staff') {
+      return { ok: false, status: 403, message: 'Not allowed' };
+    }
+
+    if (!opts.files.length) {
+      return { ok: false, status: 400, message: 'Select at least one document to upload.' };
+    }
+
+    const uploaded = await uploadPanelApplyFiles({
+      leadId,
+      files: opts.files,
+      passwords: parsePanelApplyPasswords(opts.body),
+      actor: opts.actor,
+    });
+    if (!uploaded.ok) return { ok: false, status: 400, message: uploaded.error };
+
+    const { data: detail, error: detailError } = await this.supabase
+      .from(TABLE_LEAD_DETAILS)
+      .select('file_data')
+      .eq('lead_id', leadId)
+      .maybeSingle();
+    if (detailError) {
+      console.error('LeadsService.replaceLeadDocuments read', detailError.message);
+      return { ok: false, status: 400, message: 'Could not update documents.' };
+    }
+
+    const merged = mergePanelApplyFileData(detail?.file_data, uploaded.fileData);
+    if (!(await this.saveFileData(leadId, merged, opts.actor.userId))) {
+      return { ok: false, status: 400, message: 'Documents uploaded, but metadata could not be stored.' };
+    }
+
+    return { ok: true, documents: presentPanelApplyDocuments(merged) };
+  }
+
   /**
    * Resolve geo for rows that have IP but no stored location (legacy rows).
    * Caps unique lookups so the admin list stays responsive.
@@ -1877,6 +1939,13 @@ export class LeadsService {
   ): Promise<Record<string, unknown> | null> {
     const existing = await this.getById(id);
     if (!existing) return null;
+
+    const actorRole = String(actor?.role ?? '').toLowerCase();
+    if (actorRole === 'agent') {
+      if (String(existing.agent_id ?? '').trim() !== String(actor?.sub ?? '').trim()) {
+        throw new ForbiddenException('Not allowed');
+      }
+    }
 
     const payload: Record<string, unknown> = { updated_at: new Date().toISOString() };
 

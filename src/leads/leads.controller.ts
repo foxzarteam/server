@@ -374,7 +374,7 @@ export class LeadsController {
   }
 
   @Patch('admin/:id')
-  @UseGuards(AdminCrmGuard)
+  @UseGuards(AdminPanelGuard)
   @HttpCode(HttpStatus.OK)
   async updateForAdmin(
     @Param('id') id: string,
@@ -384,25 +384,90 @@ export class LeadsController {
     try {
       const actorRole = String(req.adminActor?.role ?? '').toLowerCase();
       const staffStatus = String(dto.status ?? '').trim().toLowerCase();
-      const patch =
-        actorRole === 'admin'
-          ? dto
-          : {
-              ...dto,
-              status: !staffStatus || staffStatus === 'approved' ? undefined : dto.status,
-              commissionType: undefined,
-              commissionValue: undefined,
-              agentId: undefined,
-            };
+      let patch: UpdateLeadDto;
+      if (actorRole === 'admin') {
+        patch = dto;
+      } else if (actorRole === 'agent') {
+        // Partners may edit field data on their own leads only — never status/commission.
+        patch = {
+          ...dto,
+          status: undefined,
+          commissionType: undefined,
+          commissionValue: undefined,
+          agentId: undefined,
+        };
+      } else {
+        patch = {
+          ...dto,
+          status: !staffStatus || staffStatus === 'approved' ? undefined : dto.status,
+          commissionType: undefined,
+          commissionValue: undefined,
+          agentId: undefined,
+        };
+      }
       const lead = await this.leadsService.updateById(id, patch, req.adminActor);
       if (!lead) {
         throw new NotFoundException('Lead not found or update failed');
       }
       return { success: true, data: lead };
     } catch (err) {
-      if (err instanceof NotFoundException) throw err;
+      if (err instanceof NotFoundException || err instanceof ForbiddenException) throw err;
       throwLeadMutation(err);
     }
+  }
+
+  /** Replace/upload panel-apply documents (merge into existing file_data). */
+  @Post('admin/:id/documents')
+  @UseGuards(AdminPanelGuard)
+  @UseInterceptors(
+    AnyFilesInterceptor({
+      limits: { fileSize: PANEL_APPLY_MAX_FILE_BYTES, files: PANEL_APPLY_MAX_FILES },
+    }),
+  )
+  @HttpCode(HttpStatus.OK)
+  async replaceLeadDocuments(
+    @Param('id') id: string,
+    @UploadedFiles()
+    uploaded: Array<{ fieldname: string; buffer: Buffer; originalname: string; mimetype: string; size: number }> = [],
+    @Body() body: Record<string, string>,
+    @Req() req: Request & { adminActor?: AdminActor },
+  ) {
+    const actor = req.adminActor;
+    const userId = String(actor?.sub ?? '').trim();
+    if (!userId) throw new UnauthorizedException('Unauthorized');
+
+    const files: PanelApplyUpload[] = [];
+    for (const file of uploaded ?? []) {
+      const field = String(file.fieldname ?? '').trim();
+      if (!isPanelApplyFileField(field)) continue;
+      files.push({
+        field,
+        buffer: file.buffer,
+        originalname: file.originalname || 'file',
+        mimetype: file.mimetype || 'application/octet-stream',
+        size: file.size,
+      });
+    }
+    if (!files.length) {
+      throw new BadRequestException('Select at least one document to upload.');
+    }
+
+    const result = await this.leadsService.replaceLeadDocuments({
+      leadId: id,
+      files,
+      body: { ...body },
+      actor: {
+        userId,
+        role: String(actor?.role ?? ''),
+        email: String(actor?.email ?? ''),
+      },
+    });
+    if (!result.ok) {
+      if (result.status === 403) throw new ForbiddenException(result.message);
+      if (result.status === 404) throw new NotFoundException(result.message);
+      throw new BadRequestException(result.message);
+    }
+    return { success: true, documents: result.documents };
   }
 
   /**

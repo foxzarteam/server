@@ -315,3 +315,45 @@ export async function uploadPanelApplyFiles(opts: {
     },
   };
 }
+
+/**
+ * Merge newly uploaded field packs into existing file_data.
+ * Replaces only the fields present in `uploaded.files`; other fields stay intact.
+ */
+export function mergePanelApplyFileData(
+  existing: unknown,
+  uploaded: Record<string, unknown>,
+): Record<string, unknown> {
+  const prev =
+    existing && typeof existing === 'object' && !Array.isArray(existing)
+      ? (existing as Record<string, unknown>)
+      : {};
+  const prevFiles =
+    prev.files && typeof prev.files === 'object' && !Array.isArray(prev.files)
+      ? { ...(prev.files as Record<string, PanelApplyFileEntry[]>) }
+      : {};
+  const uploadedFiles =
+    uploaded.files && typeof uploaded.files === 'object' && !Array.isArray(uploaded.files)
+      ? (uploaded.files as Record<string, PanelApplyFileEntry[]>)
+      : {};
+  const nextFiles: Record<string, PanelApplyFileEntry[]> = { ...prevFiles };
+  for (const [field, list] of Object.entries(uploadedFiles)) {
+    if (Array.isArray(list) && list.length) nextFiles[field] = list;
+  }
+
+  const prevPasswords =
+    prev.passwords && typeof prev.passwords === 'object' && !Array.isArray(prev.passwords)
+      ? { ...(prev.passwords as Record<string, string>) }
+      : {};
+  const uploadedPasswords =
+    uploaded.passwords && typeof uploaded.passwords === 'object' && !Array.isArray(uploaded.passwords)
+      ? (uploaded.passwords as Record<string, string>)
+      : {};
+
+  return {
+    ...prev,
+    files: nextFiles,
+    passwords: { ...prevPasswords, ...uploadedPasswords },
+    uploadedBy: uploaded.uploadedBy ?? prev.uploadedBy,
+  };
+}
