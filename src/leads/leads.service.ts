@@ -1204,6 +1204,8 @@ export class LeadsService {
       preValidated?: boolean;
       /** Extra form_data keys written in the same lead_details upsert as create. */
       panelFormExtras?: Record<string, unknown>;
+      /** Admin/partner multi-step apply — do not send KYC / apply WhatsApp templates. */
+      skipWhatsapp?: boolean;
     },
   ): Promise<Record<string, unknown> | null> {
     const panUpper = normalizePan(dto.pan);
@@ -1337,7 +1339,9 @@ export class LeadsService {
     }
 
     this.scheduleIpLocationFill(data.id != null ? String(data.id) : null, meta?.clientIp);
-    this.notifyApplicationWhatsapp(data, dto.mobileNumber, dto.fullName);
+    if (!meta?.skipWhatsapp) {
+      this.notifyApplicationWhatsapp(data, dto.mobileNumber, dto.fullName);
+    }
     return this.safeLead({ ...data, otp_verified: true });
   }
 
@@ -1427,6 +1431,7 @@ export class LeadsService {
           skipEligibility,
           preValidated: true,
           panelFormExtras: extras,
+          skipWhatsapp: true,
         },
       );
     } catch (err) {
