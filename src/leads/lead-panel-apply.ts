@@ -132,7 +132,8 @@ export function parsePanelApplyPasswords(body: Record<string, unknown>): Record<
   return out;
 }
 
-const R2_UPLOAD_CONCURRENCY = 6;
+/** Parallel R2 puts — higher = faster panel apply for multi-doc packs. */
+const R2_UPLOAD_CONCURRENCY = 10;
 
 async function mapPool<T, R>(
   items: T[],
