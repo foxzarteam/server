@@ -969,6 +969,12 @@ export class LeadsService {
 
     // Public apply: never trust client-supplied userId (referral via code only).
     if (agentId) payload.agent_id = agentId;
+    const refCode = String(dto.referralCode ?? '').trim().toUpperCase();
+    // Admin share code: mark source for CRM; do not set agent_id (no partner commission).
+    if (!agentId && refCode === 'AZADMIN') {
+      payload.apply_source = 'admin_share';
+      payload.apply_ref = 'AZADMIN';
+    }
     Object.assign(payload, this.ipFields(meta?.clientIp));
     const publicLoan = await this.publicLoanAmounts(category, dto);
     if (publicLoan && !publicLoan.ok) return { ok: false, message: publicLoan.message };
@@ -1061,6 +1067,13 @@ export class LeadsService {
             ok: false,
             message: mapLeadWriteError('update draft failed'),
           };
+        }
+        const draftRef = String(dto.referralCode ?? '').trim().toUpperCase();
+        if (!byMobile.agent_id && !agentId && draftRef === 'AZADMIN') {
+          await this.saveFormData(String(byMobile.id), {
+            apply_source: 'admin_share',
+            apply_ref: 'AZADMIN',
+          });
         }
         this.scheduleIpLocationFill(String(byMobile.id), meta?.clientIp);
         this.notifyPublicApply(updated, mobile, dto.fullName.trim());
@@ -1753,6 +1766,15 @@ export class LeadsService {
 
     return rows.map((row) => {
       const agentId = String(row.agent_id ?? '').trim();
+      const applySource = String(row.apply_source ?? '').trim().toLowerCase();
+      const applyRef = String(row.apply_ref ?? '').trim().toUpperCase();
+      if (!agentId && (applySource === 'admin_share' || applyRef === 'AZADMIN')) {
+        return {
+          ...row,
+          lead_source: 'Admin share',
+          partner_name: 'Apni Zaroorat Admin',
+        };
+      }
       if (!agentId) {
         return {
           ...row,

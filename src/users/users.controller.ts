@@ -55,6 +55,19 @@ export class UsersController {
     };
   }
 
+  /** Partner landing hero — public name for `/r/:code` only. */
+  @Get('public/partner/:code')
+  @HttpCode(HttpStatus.OK)
+  async publicPartnerByCode(@Param('code') code: string, @Req() req: Request) {
+    const ip = this.clientIp(req) ?? 'unknown';
+    if (!allowRateLimitedAction(`partner-public:${ip}`, 60, 60_000)) {
+      throw new BadRequestException('Too many requests. Try again shortly.');
+    }
+    const data = await this.usersService.getPublicPartnerByReferralCode(code);
+    if (!data) throw new NotFoundException('Partner not found');
+    return { success: true as const, data };
+  }
+
   @Post('agent/login')
   @HttpCode(HttpStatus.OK)
   async agentLogin(@Body() dto: AgentLoginDto, @Req() req: Request) {

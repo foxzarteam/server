@@ -186,6 +186,30 @@ export class UsersService {
     return id || null;
   }
 
+  /** Public landing only — registered display name for a partner referral code. */
+  async getPublicPartnerByReferralCode(
+    code: string | undefined,
+  ): Promise<{ code: string; name: string } | null> {
+    const c = String(code ?? '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6,12}$/.test(c)) return null;
+    // Admin panel share code — no users row required.
+    if (c === 'AZADMIN') {
+      return { code: c, name: 'Apni Zaroorat Admin' };
+    }
+    const { data, error } = await this.users
+      .select('user_name, referral_code, is_active')
+      .eq('referral_code', c)
+      .maybeSingle();
+    if (error || !data) return null;
+    if ((data as { is_active?: boolean }).is_active === false) return null;
+    const name = String((data as { user_name?: string }).user_name ?? '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .slice(0, 80);
+    if (name.length < 2) return null;
+    return { code: c, name };
+  }
+
   async loginAgent(mobile: string, mpin: string): Promise<Record<string, unknown> | null> {
     const user = await this.getByMobile(mobile);
     if (!user || user.is_active === false) return null;
