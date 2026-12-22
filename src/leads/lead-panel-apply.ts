@@ -132,6 +132,51 @@ export function panelApplyFormExtras(body: Record<string, unknown>): Record<stri
   return out;
 }
 
+export type RemovedPanelApplyDocument = { field: PanelApplyFileField; index: number };
+
+/** Existing documents the editor marked for removal, identified by field and original index. */
+export function parseRemovedPanelApplyDocuments(body: Record<string, unknown>): RemovedPanelApplyDocument[] {
+  const raw = body.removedDocuments;
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const out: RemovedPanelApplyDocument[] = [];
+    for (const item of parsed.slice(0, PANEL_APPLY_MAX_FILES * PANEL_APPLY_FILE_FIELDS.length)) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const field = String((item as { field?: unknown }).field ?? '').trim();
+      const index = Number((item as { index?: unknown }).index);
+      if (!isPanelApplyFileField(field) || !Number.isInteger(index) || index < 0) continue;
+      if (!out.some((entry) => entry.field === field && entry.index === index)) out.push({ field, index });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function storedFileKeys(fileData: unknown): string[] {
+  if (!fileData || typeof fileData !== 'object' || Array.isArray(fileData)) return [];
+  const files = (fileData as { files?: unknown }).files;
+  if (!files || typeof files !== 'object' || Array.isArray(files)) return [];
+  const keys: string[] = [];
+  for (const list of Object.values(files as Record<string, unknown>)) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const key = String((item as { key?: unknown }).key ?? '').trim();
+      if (key) keys.push(key);
+    }
+  }
+  return keys;
+}
+
+/** Storage keys that were referenced before an update and are no longer referenced afterwards. */
+export function removedPanelApplyStorageKeys(before: unknown, after: unknown): string[] {
+  const kept = new Set(storedFileKeys(after));
+  return [...new Set(storedFileKeys(before))].filter((key) => !kept.has(key));
+}
+
 /** Passwords aligned by position with the files uploaded under otherDoc. */
 export function parseOtherDocFilePasswords(body: Record<string, unknown>): string[] {
   const raw = body.otherDocFilePasswords;
@@ -216,7 +261,7 @@ export function presentPanelApplyDocuments(fileData: unknown): PanelApplyDocumen
       out.push({
         field,
         index,
-        label: PANEL_APPLY_FILE_LABELS[field],
+        label: field === 'otherDoc' ? 'Document' : PANEL_APPLY_FILE_LABELS[field],
         name,
         size: Number(entry.size) || 0,
         contentType: String(entry.contentType ?? 'application/octet-stream'),
@@ -358,6 +403,7 @@ export function mergePanelApplyFileData(
   existing: unknown,
   uploaded: Record<string, unknown>,
   appendOtherDoc = false,
+  removed: RemovedPanelApplyDocument[] = [],
 ): Record<string, unknown> {
   const prev =
     existing && typeof existing === 'object' && !Array.isArray(existing)
@@ -372,10 +418,18 @@ export function mergePanelApplyFileData(
       ? (uploaded.files as Record<string, PanelApplyFileEntry[]>)
       : {};
   const nextFiles: Record<string, PanelApplyFileEntry[]> = { ...prevFiles };
+  for (const field of PANEL_APPLY_FILE_FIELDS) {
+    const indexes = new Set(removed.filter((item) => item.field === field).map((item) => item.index));
+    const list = nextFiles[field];
+    if (!indexes.size || !Array.isArray(list)) continue;
+    const remaining = list.filter((_, index) => !indexes.has(index));
+    if (remaining.length) nextFiles[field] = remaining;
+    else delete nextFiles[field];
+  }
   for (const [field, list] of Object.entries(uploadedFiles)) {
     if (Array.isArray(list) && list.length) {
-      if (appendOtherDoc && field === 'otherDoc' && Array.isArray(prevFiles.otherDoc)) {
-        nextFiles[field] = [...prevFiles.otherDoc, ...list];
+      if (appendOtherDoc && field === 'otherDoc') {
+        nextFiles[field] = [...(Array.isArray(nextFiles.otherDoc) ? nextFiles.otherDoc : []), ...list];
       } else {
         nextFiles[field] = list;
       }

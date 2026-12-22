@@ -82,6 +82,8 @@ import {
   panelApplyFormExtras,
   parsePanelApplyPasswords,
   parseOtherDocFilePasswords,
+  parseRemovedPanelApplyDocuments,
+  removedPanelApplyStorageKeys,
   presentPanelApplyDocuments,
   resolvePanelApplyFileEntry,
   uploadPanelApplyFiles,
@@ -1911,18 +1913,34 @@ export class LeadsService {
       return { ok: false, status: 403, message: 'Not allowed' };
     }
 
-    if (!opts.files.length) {
+    const removedDocuments = parseRemovedPanelApplyDocuments(opts.body);
+    if (!opts.files.length && !removedDocuments.length) {
       return { ok: false, status: 400, message: 'Select at least one document to upload.' };
     }
 
-    const uploaded = await uploadPanelApplyFiles({
-      leadId,
-      files: opts.files,
-      passwords: parsePanelApplyPasswords(opts.body),
-      filePasswords: parseOtherDocFilePasswords(opts.body),
-      actor: opts.actor,
-    });
-    if (!uploaded.ok) return { ok: false, status: 400, message: uploaded.error };
+    let uploadedFileData: Record<string, unknown> = {};
+    if (opts.files.length) {
+      const uploaded = await uploadPanelApplyFiles({
+        leadId,
+        files: opts.files,
+        passwords: parsePanelApplyPasswords(opts.body),
+        filePasswords: parseOtherDocFilePasswords(opts.body),
+        actor: opts.actor,
+      });
+      if (!uploaded.ok) return { ok: false, status: 400, message: uploaded.error };
+      uploadedFileData = uploaded.fileData;
+    } else {
+      uploadedFileData = {
+        files: {},
+        passwords: {},
+        uploadedBy: {
+          userId: opts.actor.userId,
+          role: opts.actor.role,
+          email: opts.actor.email ?? '',
+          at: new Date().toISOString(),
+        },
+      };
+    }
 
     const { data: detail, error: detailError } = await this.supabase
       .from(TABLE_LEAD_DETAILS)
@@ -1936,11 +1954,24 @@ export class LeadsService {
 
     const merged = mergePanelApplyFileData(
       detail?.file_data,
-      uploaded.fileData,
+      uploadedFileData,
       String(opts.body.combinedDocuments ?? '') === '1',
+      removedDocuments,
     );
     if (!(await this.saveFileData(leadId, merged, opts.actor.userId))) {
+      for (const key of removedPanelApplyStorageKeys(uploadedFileData, detail?.file_data)) {
+        if (!key.startsWith(`leads/${leadId}/`) || key.includes('..')) continue;
+        await r2DeleteObject(key);
+      }
       return { ok: false, status: 400, message: 'Documents uploaded, but metadata could not be stored.' };
+    }
+
+    for (const key of removedPanelApplyStorageKeys(detail?.file_data, merged)) {
+      if (!key.startsWith(`leads/${leadId}/`) || key.includes('..')) continue;
+      const removed = await r2DeleteObject(key);
+      if (!removed.ok) {
+        console.error('LeadsService.replaceLeadDocuments storage cleanup', removed.error);
+      }
     }
 
     return { ok: true, documents: presentPanelApplyDocuments(merged) };
@@ -2425,7 +2456,7 @@ export class LeadsService {
     const leadId = id.trim();
     const mobile = String(existing.mobile_number ?? '').trim();
 
-    await this.deleteLeadStorageFiles(leadId);
+    if (!(await this.deleteLeadStorageFiles(leadId))) return false;
     const detailsDeleted = await this.deleteLeadDetails(leadId);
     if (!detailsDeleted) return false;
 
@@ -2456,12 +2487,14 @@ export class LeadsService {
   }
 
   /** Remove panel-apply documents from R2 before lead_details is dropped. */
-  private async deleteLeadStorageFiles(leadId: string): Promise<void> {
+  private async deleteLeadStorageFiles(leadId: string): Promise<boolean> {
     const id = leadId.trim();
-    if (!id) return;
+    if (!id) return true;
+    let ok = true;
 
     const prefixResult = await r2DeletePrefix(`leads/${id}/`);
-    if (!prefixResult.ok && process.env.NODE_ENV !== 'production') {
+    if (!prefixResult.ok) {
+      ok = false;
       console.error('LeadsService.deleteLeadStorageFiles prefix', prefixResult.error);
     }
 
@@ -2471,16 +2504,14 @@ export class LeadsService {
       .eq('lead_id', id)
       .maybeSingle();
     if (error) {
-      if (process.env.NODE_ENV !== 'production') {
-        console.error('LeadsService.deleteLeadStorageFiles lookup', error.message);
-      }
-      return;
+      console.error('LeadsService.deleteLeadStorageFiles lookup', error.message);
+      return false;
     }
 
     const fileData = data?.file_data;
-    if (!fileData || typeof fileData !== 'object' || Array.isArray(fileData)) return;
+    if (!fileData || typeof fileData !== 'object' || Array.isArray(fileData)) return ok;
     const files = (fileData as { files?: unknown }).files;
-    if (!files || typeof files !== 'object' || Array.isArray(files)) return;
+    if (!files || typeof files !== 'object' || Array.isArray(files)) return ok;
 
     for (const list of Object.values(files as Record<string, unknown>)) {
       if (!Array.isArray(list)) continue;
@@ -2489,11 +2520,13 @@ export class LeadsService {
         const key = String((item as { key?: unknown }).key ?? '').trim();
         if (!key.startsWith(`leads/${id}/`)) continue;
         const removed = await r2DeleteObject(key);
-        if (!removed.ok && process.env.NODE_ENV !== 'production') {
+        if (!removed.ok) {
+          ok = false;
           console.error('LeadsService.deleteLeadStorageFiles object', removed.error);
         }
       }
     }
+    return ok;
   }
 
   private async deleteLeadDetails(leadId: string): Promise<boolean> {

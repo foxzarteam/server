@@ -552,7 +552,7 @@ export class LeadsController {
         size: file.size,
       });
     }
-    if (!files.length) {
+    if (!files.length && !String(body?.removedDocuments ?? '').trim()) {
       throw new BadRequestException('Select at least one document to upload.');
     }
 
