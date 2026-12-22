@@ -81,6 +81,7 @@ import {
   mergePanelApplyFileData,
   panelApplyFormExtras,
   parsePanelApplyPasswords,
+  parseOtherDocFilePasswords,
   presentPanelApplyDocuments,
   resolvePanelApplyFileEntry,
   uploadPanelApplyFiles,
@@ -1499,6 +1500,7 @@ export class LeadsService {
         leadId,
         files: opts.files,
         passwords: parsePanelApplyPasswords(opts.body),
+        filePasswords: parseOtherDocFilePasswords(opts.body),
         actor: opts.actor,
       });
       if (!uploaded.ok) return { ok: false, message: uploaded.error };
@@ -1917,6 +1919,7 @@ export class LeadsService {
       leadId,
       files: opts.files,
       passwords: parsePanelApplyPasswords(opts.body),
+      filePasswords: parseOtherDocFilePasswords(opts.body),
       actor: opts.actor,
     });
     if (!uploaded.ok) return { ok: false, status: 400, message: uploaded.error };
@@ -1931,7 +1934,11 @@ export class LeadsService {
       return { ok: false, status: 400, message: 'Could not update documents.' };
     }
 
-    const merged = mergePanelApplyFileData(detail?.file_data, uploaded.fileData);
+    const merged = mergePanelApplyFileData(
+      detail?.file_data,
+      uploaded.fileData,
+      String(opts.body.combinedDocuments ?? '') === '1',
+    );
     if (!(await this.saveFileData(leadId, merged, opts.actor.userId))) {
       return { ok: false, status: 400, message: 'Documents uploaded, but metadata could not be stored.' };
     }

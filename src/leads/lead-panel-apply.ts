@@ -33,6 +33,7 @@ export type PanelApplyFileEntry = {
   size: number;
   contentType: string;
   uploadedAt: string;
+  password?: string;
 };
 
 export type PanelApplyActor = {
@@ -129,6 +130,19 @@ export function panelApplyFormExtras(body: Record<string, unknown>): Record<stri
   }
 
   return out;
+}
+
+/** Passwords aligned by position with the files uploaded under otherDoc. */
+export function parseOtherDocFilePasswords(body: Record<string, unknown>): string[] {
+  const raw = body.otherDocFilePasswords;
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(0, PANEL_APPLY_MAX_FILES).map((value) => String(value ?? '').trim().slice(0, 120));
+  } catch {
+    return [];
+  }
 }
 
 export function parsePanelApplyPasswords(body: Record<string, unknown>): Record<string, string> {
@@ -242,6 +256,7 @@ export async function uploadPanelApplyFiles(opts: {
   leadId: string;
   files: PanelApplyUpload[];
   passwords: Record<string, string>;
+  filePasswords?: string[];
   actor: PanelApplyActor;
 }): Promise<
   | { ok: true; fileData: Record<string, unknown> }
@@ -255,8 +270,10 @@ export async function uploadPanelApplyFiles(opts: {
     size: number;
     ext: string;
     index: number;
+    password?: string;
   }> = [];
   const perFieldCount = new Map<string, number>();
+  let otherDocPosition = 0;
 
   for (const file of opts.files) {
     if (!file.buffer?.length) continue;
@@ -270,6 +287,12 @@ export async function uploadPanelApplyFiles(opts: {
     }
     const index = (perFieldCount.get(file.field) ?? 0) + 1;
     perFieldCount.set(file.field, index);
+    let password: string | undefined;
+    if (file.field === 'otherDoc') {
+      const value = String(opts.filePasswords?.[otherDocPosition] ?? '').trim();
+      otherDocPosition += 1;
+      if (value) password = value.slice(0, 120);
+    }
     prepared.push({
       field: file.field,
       buffer: file.buffer,
@@ -277,6 +300,7 @@ export async function uploadPanelApplyFiles(opts: {
       size: file.size,
       ext,
       index,
+      password,
     });
   }
 
@@ -298,6 +322,7 @@ export async function uploadPanelApplyFiles(opts: {
         size: file.size,
         contentType: contentTypeForExt(file.ext),
         uploadedAt: now,
+        ...(file.password ? { password: file.password } : {}),
       } satisfies PanelApplyFileEntry,
     };
   });
@@ -332,6 +357,7 @@ export async function uploadPanelApplyFiles(opts: {
 export function mergePanelApplyFileData(
   existing: unknown,
   uploaded: Record<string, unknown>,
+  appendOtherDoc = false,
 ): Record<string, unknown> {
   const prev =
     existing && typeof existing === 'object' && !Array.isArray(existing)
@@ -347,7 +373,13 @@ export function mergePanelApplyFileData(
       : {};
   const nextFiles: Record<string, PanelApplyFileEntry[]> = { ...prevFiles };
   for (const [field, list] of Object.entries(uploadedFiles)) {
-    if (Array.isArray(list) && list.length) nextFiles[field] = list;
+    if (Array.isArray(list) && list.length) {
+      if (appendOtherDoc && field === 'otherDoc' && Array.isArray(prevFiles.otherDoc)) {
+        nextFiles[field] = [...prevFiles.otherDoc, ...list];
+      } else {
+        nextFiles[field] = list;
+      }
+    }
   }
 
   const prevPasswords =
