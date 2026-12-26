@@ -86,7 +86,7 @@ export class AgentController {
     try {
       const result = await this.leadsService.createForPartner(dto, this.actorId(req));
       if (!result.ok) {
-        throwLeadWriteFailure(result.message || 'Failed to create lead', result.code);
+        throwLeadWriteFailure(result.message || 'Failed to create lead', result.code, result.field);
       }
       return { success: true, data: sanitizePublicLead(result.lead) };
     } catch (err) {

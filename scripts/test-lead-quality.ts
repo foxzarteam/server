@@ -231,7 +231,21 @@ assert.strictEqual(
   null,
 );
 assert.strictEqual(
-  loanProfileError({ category: 'loan_against_car', cibilBand: 'above_680' }),
+  loanProfileError({
+    category: 'loan_against_car',
+    cibilBand: 'above_680',
+    carDetails: 'Swift VXI',
+    vehicleRc: 'MH12AB1234',
+    existingCarLoan: false,
+  }),
+  null,
+);
+assert.strictEqual(
+  loanProfileError({
+    category: 'vehicle_loan',
+    vehicleCategory: 'used_car',
+    cibilBand: 'above_680',
+  }),
   null,
 );
 assert.strictEqual(

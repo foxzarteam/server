@@ -48,6 +48,15 @@ export function isVehicleLoanCategory(category?: string | null): boolean {
   return value === 'vehicle_loan' || value === 'car_loan'; // car_loan = legacy alias only
 }
 
+export function isLoanAgainstCarCategory(category?: string | null): boolean {
+  return (
+    String(category ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/-/g, '_') === 'loan_against_car'
+  );
+}
+
 /** Vehicle purchase + loan against car share the 680 CIBIL bands. */
 export function usesVehicleCibilBands(category?: string | null): boolean {
   const value = String(category ?? '')

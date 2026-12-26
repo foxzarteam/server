@@ -1128,9 +1128,15 @@ export class LeadsService {
     if (profileErr) {
       const field = /cibil score/i.test(profileErr)
         ? 'cibilBand'
-        : /already running/i.test(profileErr)
-          ? 'hasExistingEmi'
-          : 'totalMonthlyEmi';
+        : /car model/i.test(profileErr)
+          ? 'carDetails'
+          : /rc number/i.test(profileErr)
+            ? 'vehicleRc'
+            : /existing car loan/i.test(profileErr)
+              ? 'existingCarLoan'
+              : /already running/i.test(profileErr)
+                ? 'hasExistingEmi'
+                : 'totalMonthlyEmi';
       return { ok: false, field, message: profileErr };
     }
     const notEligible = loanNotEligibleMessage(dto);

@@ -1,7 +1,7 @@
 import { isStoredLoanCategory } from '../wallet/loan-amount';
 import {
   incomeMinMessage,
-  isVehicleLoanCategory,
+  isLoanAgainstCarCategory,
   netMonthlyIncomeTooLow,
   selectableCibilBands,
   storedCibilBand,
@@ -92,10 +92,7 @@ export function loanProfileError(dto: {
   vehicleRc?: string | null;
   existingCarLoan?: boolean | null;
 }): string | null {
-  const usedCar =
-    isVehicleLoanCategory(dto.category) &&
-    String(dto.vehicleCategory ?? '').trim().toLowerCase() === 'used_car';
-  if (usedCar) {
+  if (isLoanAgainstCarCategory(dto.category)) {
     if (!String(dto.carDetails ?? '').trim()) return 'Enter car model.';
     const rc = String(dto.vehicleRc ?? '')
       .toUpperCase()
@@ -106,7 +103,6 @@ export function loanProfileError(dto: {
     if (dto.existingCarLoan !== true && dto.existingCarLoan !== false) {
       return 'Select existing car loan yes or no.';
     }
-    return null;
   }
   const band = storedCibilBand(dto.cibilBand);
   if (!band) return 'Select your CIBIL score.';

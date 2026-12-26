@@ -186,7 +186,7 @@ export class LeadsController {
     });
 
     if (!result.ok) {
-      throwLeadWriteFailure(result.message || 'Failed to create lead', result.code);
+      throwLeadWriteFailure(result.message || 'Failed to create lead', result.code, result.field);
     }
 
     return { success: true, data: sanitizePublicLead(result.lead) };

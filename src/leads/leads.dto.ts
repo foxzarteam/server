@@ -23,7 +23,7 @@ import {
   STORED_EMPLOYMENT_TYPES,
 } from './personal-loan-employment';
 import { CREDIT_CARD_KINDS, FD_AMOUNT_MIN_ERROR, MIN_FD_CREDIT_AMOUNT } from './credit-card-profile';
-import { incomeFloor, incomeMinMessage, isVehicleLoanCategory } from './loan-rules';
+import { incomeFloor, incomeMinMessage, isLoanAgainstCarCategory, isVehicleLoanCategory } from './loan-rules';
 import { isStoredLoanCategory } from '../wallet/loan-amount';
 
 function isCreditCardFd(o: { category?: string; creditCardKind?: string }): boolean {
@@ -38,12 +38,9 @@ function isCreditCardNormal(o: { category?: string; creditCardKind?: string }): 
   return o.category === 'credit_card' && String(o.creditCardKind ?? '').trim().toLowerCase() === 'normal';
 }
 
-function needsCibilBand(o: { category?: string; vehicleCategory?: string; creditCardKind?: string }): boolean {
+function needsCibilBand(o: { category?: string; creditCardKind?: string }): boolean {
   if (isCreditCardNormal(o)) return true;
-  return (
-    isStoredLoanCategory(o.category) &&
-    String(o.vehicleCategory ?? '').trim().toLowerCase() !== 'used_car'
-  );
+  return isStoredLoanCategory(o.category);
 }
 
 function needsEmployment(o: { category?: string }): boolean {
@@ -196,31 +193,19 @@ export class CreateLeadDto {
   @Min(MIN_FD_CREDIT_AMOUNT, { message: FD_AMOUNT_MIN_ERROR })
   fdAmount?: number;
 
-  @ValidateIf(
-    (o) =>
-      isVehicleLoanCategory(o.category) &&
-      String(o.vehicleCategory ?? '').trim().toLowerCase() === 'used_car',
-  )
+  @ValidateIf((o) => isLoanAgainstCarCategory(o.category))
   @IsString({ message: 'Enter car model.' })
   @Length(2, 120, { message: 'Enter car model (2–120 characters).' })
   carDetails?: string;
 
-  @ValidateIf(
-    (o) =>
-      isVehicleLoanCategory(o.category) &&
-      String(o.vehicleCategory ?? '').trim().toLowerCase() === 'used_car',
-  )
+  @ValidateIf((o) => isLoanAgainstCarCategory(o.category))
   @IsString({ message: 'Enter vehicle RC number.' })
   @Matches(/^[A-Za-z]{2}[0-9]{1,2}[A-Za-z]{1,3}[0-9]{4}$/, {
     message: 'Enter a valid vehicle RC number (e.g. MH12AB1234).',
   })
   vehicleRc?: string;
 
-  @ValidateIf(
-    (o) =>
-      isVehicleLoanCategory(o.category) &&
-      String(o.vehicleCategory ?? '').trim().toLowerCase() === 'used_car',
-  )
+  @ValidateIf((o) => isLoanAgainstCarCategory(o.category))
   @Transform(({ value }) => {
     if (value === true || value === 'true') return true;
     if (value === false || value === 'false') return false;
@@ -738,31 +723,19 @@ export class AdminCreateLeadDto {
   @Min(MIN_FD_CREDIT_AMOUNT, { message: FD_AMOUNT_MIN_ERROR })
   fdAmount?: number;
 
-  @ValidateIf(
-    (o) =>
-      isVehicleLoanCategory(o.category) &&
-      String(o.vehicleCategory ?? '').trim().toLowerCase() === 'used_car',
-  )
+  @ValidateIf((o) => isLoanAgainstCarCategory(o.category))
   @IsString({ message: 'Enter car model.' })
   @Length(2, 120, { message: 'Enter car model (2–120 characters).' })
   carDetails?: string;
 
-  @ValidateIf(
-    (o) =>
-      isVehicleLoanCategory(o.category) &&
-      String(o.vehicleCategory ?? '').trim().toLowerCase() === 'used_car',
-  )
+  @ValidateIf((o) => isLoanAgainstCarCategory(o.category))
   @IsString({ message: 'Enter vehicle RC number.' })
   @Matches(/^[A-Za-z]{2}[0-9]{1,2}[A-Za-z]{1,3}[0-9]{4}$/, {
     message: 'Enter a valid vehicle RC number (e.g. MH12AB1234).',
   })
   vehicleRc?: string;
 
-  @ValidateIf(
-    (o) =>
-      isVehicleLoanCategory(o.category) &&
-      String(o.vehicleCategory ?? '').trim().toLowerCase() === 'used_car',
-  )
+  @ValidateIf((o) => isLoanAgainstCarCategory(o.category))
   @Transform(({ value }) => {
     if (value === true || value === 'true') return true;
     if (value === false || value === 'false') return false;

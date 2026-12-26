@@ -37,14 +37,19 @@ export function throwLeadMutation(err: unknown): never {
 }
 
 /** Same conflict/400 body used by public apply, panel apply, and partner app. */
-export function throwLeadWriteFailure(message: string, code?: string): never {
+export function throwLeadWriteFailure(message: string, code?: string, field?: string): never {
   const conflict =
     code === CODE_MOBILE_PAN_LIMIT_REACHED ||
     code === CODE_PHONE_PRODUCT_BLOCKED ||
     message.toLowerCase().includes('already') ||
     message.toLowerCase().includes('cannot apply again');
   throw new HttpException(
-    { success: false, message, ...(code ? { code } : {}) },
+    {
+      success: false,
+      message,
+      ...(code ? { code } : {}),
+      ...(field ? { field } : {}),
+    },
     conflict ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST,
   );
 }
