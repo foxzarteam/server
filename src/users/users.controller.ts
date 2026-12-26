@@ -103,8 +103,12 @@ export class UsersController {
 
   @Post('agent/register')
   @HttpCode(HttpStatus.CREATED)
-  async agentRegister(@Body() dto: AdminCreateUserDto) {
-    if (!allowRateLimitedAction(`agent-register:${dto.mobileNumber}`, 3, 60_000)) {
+  async agentRegister(@Body() dto: AdminCreateUserDto, @Req() req: Request) {
+    const ip = this.clientIp(req) ?? 'unknown';
+    if (
+      !allowRateLimitedAction(`agent-register:${dto.mobileNumber}`, 3, 60_000) ||
+      !allowRateLimitedAction(`agent-register-ip:${ip}`, 8, 60_000)
+    ) {
       throw new BadRequestException('Too many attempts. Try again in a minute.');
     }
     const result = await this.usersService.createForAdmin(dto);

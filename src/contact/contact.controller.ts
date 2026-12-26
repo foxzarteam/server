@@ -27,9 +27,13 @@ export class ContactController {
   /** Public contact form submit. */
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  async create(@Body() dto: CreateContactDto) {
+  async create(@Body() dto: CreateContactDto, @Req() req: Request) {
     const emailKey = (dto.email ?? 'anon').trim().toLowerCase().slice(0, 80);
-    if (!allowRateLimitedAction(`contact:${emailKey}`, 5, 60_000)) {
+    const ip = requestRateLimitIp(req) || 'unknown';
+    if (
+      !allowRateLimitedAction(`contact:${emailKey}`, 5, 60_000) ||
+      !allowRateLimitedAction(`contact-ip:${ip}`, 15, 60_000)
+    ) {
       throw new BadRequestException('Too many messages. Please try again in a minute.');
     }
     const row = await this.contactService.create(dto);

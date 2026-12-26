@@ -11,9 +11,13 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
+import { requestRateLimitIp } from '../common/client-ip';
+import { allowRateLimitedAction } from '../security/rate-limit';
 import { AdminCrmGuard, AdminOnlyGuard, AdminPanelGuard } from '../common/admin-crm.guard';
 import {
   AdminCreatePartnerDto,
@@ -36,7 +40,11 @@ export class PartnerController {
 
   @Get('logo/:file')
   @Header('Cache-Control', 'public, max-age=86400, immutable')
-  async getLogo(@Param('file') file: string) {
+  async getLogo(@Param('file') file: string, @Req() req: Request) {
+    const ip = requestRateLimitIp(req) || 'unknown';
+    if (!allowRateLimitedAction(`partner-logo:${ip}`, 120, 60_000)) {
+      throw new BadRequestException('Too many requests. Try again shortly.');
+    }
     const result = await this.partnerService.getLogo(file);
     if (!result.ok) throw new NotFoundException();
     return new StreamableFile(result.body, {

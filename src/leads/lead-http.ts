@@ -1,7 +1,12 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { CODE_LOAN_AMOUNT_REQUIRED } from '../wallet/loan-amount';
 import { CODE_APPROVE_ADMIN_ONLY, WalletSyncError } from '../wallet/wallet-sync';
-import { LeadRuleError, leadRuleField } from './mobile-pan-limit';
+import {
+  CODE_MOBILE_PAN_LIMIT_REACHED,
+  CODE_PHONE_PRODUCT_BLOCKED,
+  LeadRuleError,
+  leadRuleField,
+} from './mobile-pan-limit';
 
 /** Map lead-rule / wallet failures to the same HTTP body both panel APIs already return. */
 export function throwLeadMutation(err: unknown): never {
@@ -29,4 +34,17 @@ export function throwLeadMutation(err: unknown): never {
     );
   }
   throw err;
+}
+
+/** Same conflict/400 body used by public apply, panel apply, and partner app. */
+export function throwLeadWriteFailure(message: string, code?: string): never {
+  const conflict =
+    code === CODE_MOBILE_PAN_LIMIT_REACHED ||
+    code === CODE_PHONE_PRODUCT_BLOCKED ||
+    message.toLowerCase().includes('already') ||
+    message.toLowerCase().includes('cannot apply again');
+  throw new HttpException(
+    { success: false, message, ...(code ? { code } : {}) },
+    conflict ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST,
+  );
 }

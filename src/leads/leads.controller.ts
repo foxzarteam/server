@@ -35,7 +35,7 @@ import {
 import { sanitizePublicLead } from '../security/pan-crypto';
 import { allowRateLimitedAction } from '../security/rate-limit';
 import { attributionClientIp, requestClientIp, requestRateLimitIp } from '../common/client-ip';
-import { throwLeadMutation } from './lead-http';
+import { throwLeadMutation, throwLeadWriteFailure } from './lead-http';
 import {
   AdminCreateLeadDto,
   CreateLeadDto,
@@ -43,12 +43,7 @@ import {
   UpdateLeadDto,
 } from './leads.dto';
 import { LeadsService } from './leads.service';
-import {
-  CODE_MOBILE_PAN_LIMIT_REACHED,
-  CODE_PHONE_PRODUCT_BLOCKED,
-  LeadRuleError,
-  leadRuleField,
-} from './mobile-pan-limit';
+import { LeadRuleError, leadRuleField } from './mobile-pan-limit';
 import {
   CODE_APPROVE_ADMIN_ONLY,
   MSG_APPROVE_ADMIN_ONLY,
@@ -64,23 +59,6 @@ import { normalizeStoredCategory } from './lead-present';
 @Controller('leads')
 export class LeadsController {
   constructor(private readonly leadsService: LeadsService) {}
-
-  private throwLeadWriteFailure(message: string, code?: string): never {
-    const body = {
-      success: false,
-      message,
-      ...(code ? { code } : {}),
-    };
-    const conflict =
-      code === CODE_MOBILE_PAN_LIMIT_REACHED ||
-      code === CODE_PHONE_PRODUCT_BLOCKED ||
-      message.toLowerCase().includes('already') ||
-      message.toLowerCase().includes('cannot apply again');
-    throw new HttpException(
-      body,
-      conflict ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST,
-    );
-  }
 
   /**
    * Public apply: persist the lead on form submit (Verified = Yes, no OTP).
@@ -105,7 +83,7 @@ export class LeadsController {
       clientIp: requestClientIp(req, dto.clientIp),
     });
     if (!result.ok || !result.lead) {
-      this.throwLeadWriteFailure(result.message || 'Failed to create lead', result.code);
+      throwLeadWriteFailure(result.message || 'Failed to create lead', result.code);
     }
     return { success: true, data: sanitizePublicLead(result.lead) };
   }
@@ -208,7 +186,7 @@ export class LeadsController {
     });
 
     if (!result.ok) {
-      this.throwLeadWriteFailure(result.message || 'Failed to create lead', result.code);
+      throwLeadWriteFailure(result.message || 'Failed to create lead', result.code);
     }
 
     return { success: true, data: sanitizePublicLead(result.lead) };

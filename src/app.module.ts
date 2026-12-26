@@ -3,8 +3,7 @@ import { APP_FILTER } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { PublicExceptionFilter } from './common/public-exception.filter';
 import { SupabaseModule } from './config/supabase';
-import { HealthModule } from './health.module';
-import { DocsModule } from './docs/docs.module';
+import { HealthModule } from './health/health.module';
 import { UsersModule } from './users/users.module';
 import { OtpModule } from './otp/otp.module';
 import { LeadsModule } from './leads/leads.module';
@@ -26,7 +25,6 @@ import { AgentModule } from './agent/agent.module';
       envFilePath: ['.env.local', '.env'],
     }),
     HealthModule,
-    DocsModule,
     SupabaseModule,
     UsersModule,
     OtpModule,

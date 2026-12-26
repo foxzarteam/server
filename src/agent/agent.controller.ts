@@ -17,16 +17,12 @@ import { PartnerAccessGuard } from '../common/partner-access.guard';
 import { sanitizeUserPublic } from '../common/mpin';
 import { AdminCreateLeadDto } from '../leads/leads.dto';
 import { LeadsService } from '../leads/leads.service';
-import {
-  CODE_MOBILE_PAN_LIMIT_REACHED,
-  CODE_PHONE_PRODUCT_BLOCKED,
-} from '../leads/mobile-pan-limit';
 import { UpsertPaymentAccountDto } from '../payment-accounts/payment-accounts.dto';
 import { PaymentAccountsService } from '../payment-accounts/payment-accounts.service';
 import { UpdateMpinDto, UpdateProfileDto } from '../users/users.dto';
 import { UsersService } from '../users/users.service';
 import { WalletService } from '../wallet/wallet.service';
-import { throwLeadMutation } from '../leads/lead-http';
+import { throwLeadMutation, throwLeadWriteFailure } from '../leads/lead-http';
 import { sanitizePublicLead } from '../security/pan-crypto';
 
 type PartnerReq = { partnerActor?: AdminActor };
@@ -90,20 +86,7 @@ export class AgentController {
     try {
       const result = await this.leadsService.createForPartner(dto, this.actorId(req));
       if (!result.ok) {
-        const conflict =
-          result.code === CODE_MOBILE_PAN_LIMIT_REACHED ||
-          result.code === CODE_PHONE_PRODUCT_BLOCKED ||
-          result.message.toLowerCase().includes('already') ||
-          result.message.toLowerCase().includes('cannot apply again');
-        throw new HttpException(
-          {
-            success: false,
-            message: result.message || 'Failed to create lead',
-            code: result.code,
-            field: result.field,
-          },
-          conflict ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST,
-        );
+        throwLeadWriteFailure(result.message || 'Failed to create lead', result.code);
       }
       return { success: true, data: sanitizePublicLead(result.lead) };
     } catch (err) {

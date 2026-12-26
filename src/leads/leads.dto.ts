@@ -794,6 +794,13 @@ export class AdminCreateLeadDto {
   @IsOptional()
   @IsString()
   idToken?: string;
+
+  /** Browser IP from the Next BFF. Prefer `x-az-client-ip` when both are present. */
+  @IsOptional()
+  @IsString()
+  @ValidateIf((o) => o.clientIp != null && o.clientIp !== '')
+  @Length(1, 45)
+  clientIp?: string | null;
 }
 
 export class RevealPanDto {

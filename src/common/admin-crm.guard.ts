@@ -90,7 +90,10 @@ export class AdminPanelGuard implements CanActivate {
 export class AdminOnlyGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const req = context.switchToHttp().getRequest<ActorRequest>();
-    if (String(req.adminActor?.role ?? '').toLowerCase() !== 'admin') {
+    if (!req.adminActor) {
+      throw new UnauthorizedException('Unauthorized');
+    }
+    if (String(req.adminActor.role).toLowerCase() !== 'admin') {
       throw new ForbiddenException('Admin role required');
     }
     return true;
